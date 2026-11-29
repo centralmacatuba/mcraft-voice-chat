@@ -143,6 +143,7 @@ jobs:
           print(f'Validated: {len(old_entries)} existing SHA-256 entries unchanged; {added} new entries; {len(new_entries)} total.')
           PY
 
+      # Rebase onto the latest PR branch before pushing the checksum metadata commit.
       - name: Commit validated checksum metadata
         if: steps.validate.outcome == 'success'
         run: |
