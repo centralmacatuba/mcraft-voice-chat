@@ -54,6 +54,8 @@ jobs:
           ./gradlew --no-daemon processResources
           ./gradlew --no-daemon processResources -PpluginVersion=0.1.0
           grep -qx "version: '0.1.0'" build/resources/main/plugin.yml
+      - name: Verify GitHub Dependency Graph plugin with strict checksums
+        run: ./gradlew --no-daemon -PdependencyGraphAudit resolveDependencyGraphPlugin
       - name: Run tests and build plugin
         run: ./gradlew --no-daemon --warning-mode all clean test build
       - name: Verify distributable JAR contents
