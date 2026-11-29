@@ -43,6 +43,7 @@ jobs:
         continue-on-error: true
         run: ./gradlew --no-daemon --stacktrace --write-verification-metadata sha256 -PdependencyAudit resolveAuditConfigurations help
 
+      # Cross-check the final POM against Maven Central's published SHA-256 sidecar.
       - name: Verify and add JetBrains annotations POM checksum
         if: steps.generate.outcome == 'success'
         run: |
