@@ -157,6 +157,7 @@ if (gradle.startParameter.projectProperties.containsKey("dependencyAudit")) {
             configurationNames.forEach { configurationName ->
                 val configuration = configurations.getByName(configurationName)
                 configuration.incoming.resolutionResult.allComponents
+                    .filter { it.id is org.gradle.api.artifacts.component.ModuleComponentIdentifier }
                     .mapNotNull { it.moduleVersion }
                     .forEach { module ->
                         moduleCoordinates += "${module.group}:${module.name}:${module.version}"
