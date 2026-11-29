@@ -48,7 +48,7 @@ jobs:
         if: steps.generate.outcome == 'success'
         run: |
           set -euo pipefail
-          verified='${RUNNER_TEMP}/verified-poms.tsv'
+          verified="${RUNNER_TEMP}/verified-poms.tsv"
           : > "$verified"
           while IFS='|' read -r group artifact version; do
             group_path="${group//.//}"
