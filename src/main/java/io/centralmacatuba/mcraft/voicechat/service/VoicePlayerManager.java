@@ -372,8 +372,11 @@ public final class VoicePlayerManager implements PluginMessageListener, Listener
                 if (onlinePlayer != null && onlinePlayer.isOnline()
                         && onlinePlayer.hasPermission("mcraftvoice.use")) {
                     // A newly permitted player will synchronize an allow before requesting a token.
+                    permissionRetryAfter.remove(playerId);
                     return;
                 }
+                // The scheduled delay is the retry cooldown; clear the wall-clock guard before retrying.
+                permissionRetryAfter.remove(playerId);
                 syncPermissionState(playerId, false, null, playerName, false);
             }, FAILURE_COOLDOWN_MILLIS / 50L + 2L);
         } catch (IllegalPluginAccessException ignored) {
