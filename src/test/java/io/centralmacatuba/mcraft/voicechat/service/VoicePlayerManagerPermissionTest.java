@@ -292,7 +292,8 @@ class VoicePlayerManagerPermissionTest {
                 "A failed durable revision allocation must be retried after storage recovers.");
         YamlConfiguration persisted = YamlConfiguration.loadConfiguration(
                 new File(plugin.getDataFolder(), "config.yml"));
-        assertEquals(2L, persisted.getLong("voice-chat.access-control.revisions." + player.getUniqueId()));
+        assertEquals(3L, persisted.getLong("voice-chat.access-control.revisions." + player.getUniqueId()),
+                "The failed in-memory allocation may consume a revision, but the retried revision must be newer.");
     }
 
     @Test
