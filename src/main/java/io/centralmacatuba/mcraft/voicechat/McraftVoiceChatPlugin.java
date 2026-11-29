@@ -108,6 +108,12 @@ public class McraftVoiceChatPlugin extends JavaPlugin {
         long interval = Math.max(1, Math.min(1_200,
                 getConfig().getLong("voice-chat.proximity.update-interval-ticks", 10)));
         Bukkit.getScheduler().runTaskTimer(this, proximityService::tick, interval, interval);
+
+        // Permission loss must be detected independently of the proximity update interval.
+        long permissionInterval = boundedInt(
+                "voice-chat.access-control.permission-check-interval-ticks", 20, 1, 200);
+        Bukkit.getScheduler().runTaskTimer(this, playerManager::enforceCurrentPermissions,
+                permissionInterval, permissionInterval);
         getLogger().info("Mcraft Voice Chat enabled on Paper; protocol channel: " + VoiceMessageCodec.CHANNEL);
     }
 
