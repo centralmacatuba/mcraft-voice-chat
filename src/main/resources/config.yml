@@ -17,6 +17,8 @@ voice-chat:
     # existing LiveKit participants when mcraftvoice.use is removed.
     # It must implement the access-control contract in docs/backend-contract.md.
     endpoint: ""
+    # Permission changes are detected independently of proximity updates; clamped to 1..200 ticks.
+    permission-check-interval-ticks: 20
   moderation:
     # HTTPS endpoint that persists mute policy and updates LiveKit participants.
     # Without it, moderation commands remain unavailable.
