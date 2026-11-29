@@ -3,8 +3,10 @@ package io.centralmacatuba.mcraft.voicechat.service;
 import com.google.gson.JsonObject;
 import org.junit.jupiter.api.Test;
 import java.nio.charset.StandardCharsets;
+import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.Base64;
 import java.util.UUID;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
@@ -13,6 +15,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 class HttpVoiceTokenProviderTest {
     private static final UUID PLAYER_ID = UUID.fromString("7a8b9c10-1112-4131-8151-123456789abc");
     private static final String ROOM = "minecraft-survival";
+    private static final Instant FIXED_NOW = Instant.parse("2026-11-29T12:00:00Z");
 
     @Test
     void acceptsMatchingShortLivedParticipantToken() {
@@ -109,6 +112,22 @@ class HttpVoiceTokenProviderTest {
         assertDoesNotThrow(() -> HttpVoiceTokenProvider.validateTokenClaims(
                 tokenWithNotBefore(Instant.now().plusSeconds(30).getEpochSecond()),
                 PLAYER_ID, ROOM, Duration.ofMinutes(15)));
+    }
+
+    @Test
+    void acceptsNotBeforeAtExactSixtySecondClockSkewBoundary() {
+        assertDoesNotThrow(() -> HttpVoiceTokenProvider.validateTokenClaims(
+                tokenWithDates(FIXED_NOW.plusSeconds(600).getEpochSecond(),
+                        FIXED_NOW.plusSeconds(60).getEpochSecond()),
+                PLAYER_ID, ROOM, Duration.ofMinutes(15), false, Clock.fixed(FIXED_NOW, ZoneOffset.UTC)));
+    }
+
+    @Test
+    void rejectsNotBeforeBeyondSixtySecondClockSkewBoundary() {
+        assertThrows(IllegalStateException.class, () -> HttpVoiceTokenProvider.validateTokenClaims(
+                tokenWithDates(FIXED_NOW.plusSeconds(600).getEpochSecond(),
+                        FIXED_NOW.plusSeconds(61).getEpochSecond()),
+                PLAYER_ID, ROOM, Duration.ofMinutes(15), false, Clock.fixed(FIXED_NOW, ZoneOffset.UTC)));
     }
 
     @Test
