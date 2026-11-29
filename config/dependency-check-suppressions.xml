@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<suppressions xmlns="https://dependency-check.github.io/DependencyCheck/dependency-suppression.1.3.xsd">
+    <!--
+      Keep this file empty until a finding is reviewed and confirmed as a false positive
+      or accepted risk. Every future rule must include a reason, issue/reference, and
+      an expiration date. Do not suppress by broad package name or CVE without evidence.
+    -->
+</suppressions>
