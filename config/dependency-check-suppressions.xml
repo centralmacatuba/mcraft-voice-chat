@@ -1,9 +1,33 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <suppressions xmlns="https://jeremylong.github.io/DependencyCheck/dependency-suppression.1.3.xsd">
-    <!-- Use the canonical jeremylong.github.io namespace required by Dependency-Check. -->
     <!--
-      Keep this file empty until a finding is reviewed and confirmed as a false positive
-      or accepted risk. Every future rule must include a reason, issue/reference, and
-      an expiration date. Do not suppress by broad package name or CVE without evidence.
+      CVE-2026-34479 is for log4j-1.2-api, not log4j-api.
+      CVE-2026-34477 is for log4j-core, not log4j-api.
+      Apache's official advisory identifies those affected components; the scanned
+      dependency graph contains only org.apache.logging.log4j:log4j-api.
+      These narrowly scoped CPE-match suppressions expire for mandatory re-review.
+      Evidence: https://logging.apache.org/security.html
+      Tracking: centralmacatuba/mcraft-voice-chat#9
+      Review by: 2027-02-28
     -->
+    <suppress until="2027-02-28T00:00:00Z">
+        <notes>
+            False-positive CPE mapping: Apache identifies CVE-2026-34479 as affecting
+            log4j-1.2-api. The resolved artifact is log4j-api (Maven package URL),
+            and log4j-1.2-api is absent from the audited dependency graph.
+            Re-review against the Apache advisory by 2027-02-28.
+        </notes>
+        <packageUrl regex="true">^pkg:maven/org\.apache\.logging\.log4j/log4j-api@.*$</packageUrl>
+        <cve>CVE-2026-34479</cve>
+    </suppress>
+    <suppress until="2027-02-28T00:00:00Z">
+        <notes>
+            False-positive CPE mapping: Apache identifies CVE-2026-34477 as affecting
+            log4j-core. The resolved artifact is log4j-api (Maven package URL),
+            and log4j-core is absent from the audited dependency graph.
+            Re-review against the Apache advisory by 2027-02-28.
+        </notes>
+        <packageUrl regex="true">^pkg:maven/org\.apache\.logging\.log4j/log4j-api@.*$</packageUrl>
+        <cve>CVE-2026-34477</cve>
+    </suppress>
 </suppressions>
