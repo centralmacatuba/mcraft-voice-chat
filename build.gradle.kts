@@ -31,8 +31,8 @@ if (gradle.startParameter.projectProperties.containsKey("dependencyAudit")) {
             } else {
                 val parameterType = method.parameterTypes.single()
                 parameterType.isAssignableFrom(value.javaClass) ||
-                    (parameterType == java.lang.Boolean.TYPE && value is Boolean) ||
-                    (parameterType == java.lang.Float.TYPE && value is Float)
+                    (parameterType == Boolean::class.javaPrimitiveType && value is Boolean) ||
+                    (parameterType == Float::class.javaPrimitiveType && value is Float)
             }
         } ?: error(
             "OWASP Dependency-Check configuration is incompatible: " +
