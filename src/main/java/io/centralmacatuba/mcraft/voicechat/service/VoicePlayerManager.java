@@ -31,6 +31,7 @@ public final class VoicePlayerManager implements PluginMessageListener, Listener
     private static final long FAILURE_COOLDOWN_MILLIS = 5_000L;
     private static final long REQUEST_COOLDOWN_MILLIS = 1_500L;
     private static final long MALFORMED_LOG_INTERVAL_MILLIS = 30_000L;
+    private static final int MAX_NEARBY_PLAYERS = 128;
     private final McraftVoiceChatPlugin plugin;
     private final VoiceTokenProvider tokenProvider;
     private final Map<UUID, Player> activePlayers = new HashMap<>();
@@ -213,8 +214,52 @@ public final class VoicePlayerManager implements PluginMessageListener, Listener
         payload.add("forceMuted", mutedIdentities);
         String serialized = payload.toString();
         if (serialized.equals(lastNearbyPayloads.get(player.getUniqueId()))) return;
-        lastNearbyPayloads.put(player.getUniqueId(), serialized);
-        send(player, "nearby", payload);
+
+        // Keep the proximity update bounded even if a crowded room or unusually long names
+        // produce a payload larger than the signed-i16 pstring limit.
+        Set<String> mutedIds = new HashSet<>();
+        for (int i = 0; i < mutedIdentities.size(); i++) {
+            mutedIds.add(mutedIdentities.get(i).getAsString());
+        }
+        JsonArray boundedNearby = new JsonArray();
+        JsonArray boundedMuted = new JsonArray();
+        for (int i = 0; i < Math.min(nearbyPlayers.size(), MAX_NEARBY_PLAYERS); i++) {
+            JsonObject entry = nearbyPlayers.get(i).getAsJsonObject();
+            boundedNearby.add(entry);
+            String identity = entry.get("identity").getAsString();
+            if (mutedIds.contains(identity)) boundedMuted.add(identity);
+        }
+
+        while (true) {
+            JsonObject boundedPayload = new JsonObject();
+            boundedPayload.add("players", boundedNearby);
+            boundedPayload.add("forceMuted", boundedMuted);
+            String boundedSerialized = boundedPayload.toString();
+            final byte[] encoded;
+            try {
+                encoded = VoiceMessageCodec.encode("nearby", boundedPayload);
+            } catch (IOException tooLarge) {
+                if (boundedNearby.isEmpty()) {
+                    plugin.getLogger().warning("Could not encode an empty voice proximity update within the protocol limit.");
+                    return;
+                }
+                String removedIdentity = boundedNearby.get(boundedNearby.size() - 1)
+                        .getAsJsonObject().get("identity").getAsString();
+                boundedNearby.remove(boundedNearby.size() - 1);
+                for (int i = boundedMuted.size() - 1; i >= 0; i--) {
+                    if (removedIdentity.equals(boundedMuted.get(i).getAsString())) {
+                        boundedMuted.remove(i);
+                        break;
+                    }
+                }
+                continue;
+            }
+            if (sendEncoded(player, encoded)) {
+                // Cache only after encoding and delivery succeed; failed sends remain retryable.
+                lastNearbyPayloads.put(player.getUniqueId(), boundedSerialized);
+            }
+            return;
+        }
     }
 
     public Collection<Player> getActivePlayers() {
@@ -250,12 +295,24 @@ public final class VoicePlayerManager implements PluginMessageListener, Listener
     }
 
     /** Persist the local mirror only after the trusted backend confirms enforcement. */
-    public void setForceMuted(UUID playerId, boolean muted) {
-        boolean changed = muted ? forceMuted.add(playerId) : forceMuted.remove(playerId);
+    public void setForceMuted(UUID playerId, boolean muted) throws IOException {
+        Set<UUID> updated = new HashSet<>(forceMuted);
+        boolean changed = muted ? updated.add(playerId) : updated.remove(playerId);
         if (!changed) return;
-        plugin.getConfig().set("voice-chat.moderation.muted-players",
-                forceMuted.stream().map(UUID::toString).sorted().toList());
-        plugin.saveConfig();
+
+        String path = "voice-chat.moderation.muted-players";
+        List<String> serialized = updated.stream().map(UUID::toString).sorted().toList();
+        plugin.getConfig().set(path, serialized);
+        try {
+            plugin.getConfig().save(new File(plugin.getDataFolder(), "config.yml"));
+        } catch (IOException exception) {
+            // Restore the in-memory configuration to the last known durable state.
+            plugin.getConfig().set(path, forceMuted.stream().map(UUID::toString).sorted().toList());
+            throw exception;
+        }
+
+        forceMuted.clear();
+        forceMuted.addAll(updated);
         lastNearbyPayloads.clear();
     }
 
@@ -269,12 +326,18 @@ public final class VoicePlayerManager implements PluginMessageListener, Listener
         forceMuted.clear();
     }
 
-    private void send(Player player, String action, JsonObject payload) {
-        if (!player.isOnline() || !player.getListeningPluginChannels().contains(VoiceMessageCodec.CHANNEL)) return;
+    private boolean send(Player player, String action, JsonObject payload) {
         try {
-            player.sendPluginMessage(plugin, VoiceMessageCodec.CHANNEL, VoiceMessageCodec.encode(action, payload));
+            return sendEncoded(player, VoiceMessageCodec.encode(action, payload));
         } catch (IOException exception) {
             plugin.getLogger().log(Level.WARNING, "Could not encode voice action " + action, exception);
+            return false;
         }
+    }
+
+    private boolean sendEncoded(Player player, byte[] encoded) {
+        if (!player.isOnline() || !player.getListeningPluginChannels().contains(VoiceMessageCodec.CHANNEL)) return false;
+        player.sendPluginMessage(plugin, VoiceMessageCodec.CHANNEL, encoded);
+        return true;
     }
 }
