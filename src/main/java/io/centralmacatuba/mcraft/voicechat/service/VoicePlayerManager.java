@@ -17,6 +17,10 @@ import org.bukkit.plugin.IllegalPluginAccessException;
 import org.bukkit.plugin.messaging.PluginMessageListener;
 import java.io.File;
 import java.io.IOException;
+import java.nio.file.AtomicMoveNotSupportedException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
@@ -278,9 +282,8 @@ public final class VoicePlayerManager implements PluginMessageListener, Listener
         long next = current + 1L;
         plugin.getConfig().set(path, next);
         try {
-            // saveConfig() logs and suppresses IOExceptions; use Configuration.save so a failed
-            // durable write prevents dispatch rather than risking revision reuse after a restart.
-            plugin.getConfig().save(new File(plugin.getDataFolder(), "config.yml"));
+            // Atomically replace config.yml so a failed write cannot truncate the last durable revision.
+            saveConfigAtomically();
         } catch (IOException exception) {
             plugin.getLogger().log(Level.SEVERE,
                     "Could not persist moderation revision; refusing to dispatch the mutation.", exception);
@@ -299,7 +302,7 @@ public final class VoicePlayerManager implements PluginMessageListener, Listener
         List<String> serialized = updated.stream().map(UUID::toString).sorted().toList();
         plugin.getConfig().set(path, serialized);
         try {
-            plugin.getConfig().save(new File(plugin.getDataFolder(), "config.yml"));
+            saveConfigAtomically();
         } catch (IOException exception) {
             // Restore the in-memory configuration to the last known durable state.
             plugin.getConfig().set(path, forceMuted.stream().map(UUID::toString).sorted().toList());
@@ -309,6 +312,23 @@ public final class VoicePlayerManager implements PluginMessageListener, Listener
         forceMuted.clear();
         forceMuted.addAll(updated);
         lastNearbyPayloads.clear();
+    }
+
+    private void saveConfigAtomically() throws IOException {
+        Path directory = plugin.getDataFolder().toPath();
+        Files.createDirectories(directory);
+        Path target = directory.resolve("config.yml");
+        Path temporary = Files.createTempFile(directory, "config-", ".yml.tmp");
+        try {
+            plugin.getConfig().save(temporary.toFile());
+            try {
+                Files.move(temporary, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+            } catch (AtomicMoveNotSupportedException exception) {
+                Files.move(temporary, target, StandardCopyOption.REPLACE_EXISTING);
+            }
+        } finally {
+            Files.deleteIfExists(temporary);
+        }
     }
 
     public void shutdown() {
