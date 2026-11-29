@@ -173,6 +173,7 @@ jobs:
             git push origin "HEAD:${GITHUB_REF_NAME}"
           fi
 
+      # Avoid passing an empty NVD_API_KEY into the Dependency-Check JVM.
       - name: Run OWASP Dependency-Check audit
         id: audit
         if: steps.validate.outcome == 'success'
