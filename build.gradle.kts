@@ -1,26 +1,25 @@
-plugins {
-    java
-    id("org.owasp.dependencycheck") version "13.0.0"
+buildscript {
+    // Keep the scanner's large tool classpath out of ordinary builds. It is resolved
+    // only by the dedicated audit workflow using -PdependencyAudit.
+    if (gradle.startParameter.projectProperties.containsKey("dependencyAudit")) {
+        repositories {
+            gradlePluginPortal()
+        }
+        dependencies {
+            classpath("org.owasp:dependency-check-gradle:13.0.0")
+        }
+    }
 }
 
-// Dependency-Check is deliberately not attached to the ordinary `check` lifecycle:
-// the dedicated security workflow runs it with NVD caching and publishes its reports.
-configure<org.owasp.dependencycheck.gradle.extension.DependencyCheckExtension> {
-    formats = listOf("HTML", "JSON", "SARIF")
-    scanConfigurations = listOf(
-        "compileClasspath",
-        "runtimeClasspath",
-        "testCompileClasspath",
-        "testRuntimeClasspath",
-    )
-    skipTestGroups = false
-    failBuildOnCVSS = 7.0f
-    failOnError = true
-    outputDirectory = layout.buildDirectory.dir("reports/dependency-check").get().asFile.absolutePath
-    suppressionFile = layout.projectDirectory.file("config/dependency-check-suppressions.xml").asFile.absolutePath
+plugins {
+    java
+}
 
-    // The key is optional; never place it in source control or print it in logs.
-    System.getenv("NVD_API_KEY")?.takeIf(String::isNotBlank)?.let { nvd.apiKey = it }
+// Dependency-Check is deliberately opt-in: regular builds retain their existing
+// dependency-verification graph; the security workflow enables the scanner explicitly.
+if (gradle.startParameter.projectProperties.containsKey("dependencyAudit")) {
+    apply(plugin = "org.owasp.dependencycheck")
+    apply(from = "gradle/dependency-audit.gradle.kts")
 }
 
 group = "io.centralmacatuba.mcraft"
