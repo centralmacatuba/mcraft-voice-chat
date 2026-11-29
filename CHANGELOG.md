@@ -8,7 +8,7 @@ The format is based on Keep a Changelog and the project follows Semantic Version
 
 ### Added
 - Configurable HTTPS access-control provider for revisioned Paper permission-source synchronization and remote participant revocation requests.
-- Durable per-player access-control revisions; token provisioning waits for permission grants to be acknowledged, while permission loss invalidates pending local requests and sends a higher-revision remote denial.
+- Durable per-player access-control revisions; token provisioning waits for permission grants to be acknowledged, while permission loss or player quit invalidates pending local requests and sends a higher-revision remote denial.
 - Independent permission polling (default 20 ticks, clamped to 1..200) so revocation detection is not tied to proximity update frequency.
 - Automated access-control HTTP contract and permission-race tests.
 - Deterministic spatial-index scale and correctness regression tests for 10,000 sparse/random positions and a 1,000-player dense cluster.
