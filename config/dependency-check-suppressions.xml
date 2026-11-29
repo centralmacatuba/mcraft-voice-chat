@@ -10,7 +10,7 @@
       Tracking: centralmacatuba/mcraft-voice-chat#9
       Review by: 2027-02-28
     -->
-    <suppress until="2027-02-28T00:00:00Z">
+    <suppress until="2027-02-28">
         <notes>
             False-positive CPE mapping: Apache identifies CVE-2026-34479 as affecting
             log4j-1.2-api. The resolved artifact is log4j-api (Maven package URL),
@@ -20,7 +20,7 @@
         <packageUrl regex="true">^pkg:maven/org\.apache\.logging\.log4j/log4j-api@.*$</packageUrl>
         <cve>CVE-2026-34479</cve>
     </suppress>
-    <suppress until="2027-02-28T00:00:00Z">
+    <suppress until="2027-02-28">
         <notes>
             False-positive CPE mapping: Apache identifies CVE-2026-34477 as affecting
             log4j-core. The resolved artifact is log4j-api (Maven package URL),
