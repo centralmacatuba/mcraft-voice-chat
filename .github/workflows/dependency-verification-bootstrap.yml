@@ -2,10 +2,6 @@ name: Dependency Verification Bootstrap
 
 on:
   workflow_dispatch:
-  # Temporary PR trigger to generate reviewed checksum candidates for PR #10.
-  pull_request:
-    branches:
-      - feat/initial-paper-implementation
 
 permissions:
   contents: read
