@@ -18,4 +18,5 @@ voice-chat:
     endpoint: ""
     muted-players: []
   proximity:
+    # Clamped by the plugin to 1..1200 ticks (50 ms..60 s).
     update-interval-ticks: 10
