@@ -57,6 +57,7 @@ This checklist describes tests that require a real Paper server, a compatible Mi
 - Submit mute then unmute (and unmute then mute) rapidly for the same UUID; verify each request carries a larger persisted revision and a unique operation ID. Simulate a timeout while the older request is still processing; the backend must atomically reject stale revisions, even when an older request arrives after a newer one. The local queue only serializes local dispatch.
 - Delay an older LiveKit permission update until after a newer revision has been accepted and applied; when the old API call finally completes, verify the backend re-reads the latest desired state and reconciles LiveKit so the older effect cannot become the final state.
 - Verify the backend does not acknowledge completed enforcement while a stale in-flight LiveKit operation can still overwrite the latest state.
+- Replay an existing `operationId` after a newer revision has been accepted; ensure idempotency lookup does not return 2xx until the latest effective state has been reconciled, or returns non-2xx if it cannot confirm that state.
 - Submit moderation requests for two different UUIDs; verify they are not unnecessarily serialized with each other.
 - Change mute state while token issuance is pending; verify that the plugin discards credentials with stale publish permissions and requests a fresh token.
 - Make the moderation endpoint return non-2xx or time out; verify that the plugin does not change its local mute state or report success.
