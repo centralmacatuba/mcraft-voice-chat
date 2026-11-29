@@ -2,8 +2,10 @@ package io.centralmacatuba.mcraft.voicechat;
 
 import io.centralmacatuba.mcraft.voicechat.command.VoiceChatCommand;
 import io.centralmacatuba.mcraft.voicechat.protocol.VoiceMessageCodec;
+import io.centralmacatuba.mcraft.voicechat.service.HttpVoiceAccessProvider;
 import io.centralmacatuba.mcraft.voicechat.service.HttpVoiceModerationProvider;
 import io.centralmacatuba.mcraft.voicechat.service.HttpVoiceTokenProvider;
+import io.centralmacatuba.mcraft.voicechat.service.VoiceAccessProvider;
 import io.centralmacatuba.mcraft.voicechat.service.VoiceModerationProvider;
 import io.centralmacatuba.mcraft.voicechat.service.VoicePlayerManager;
 import io.centralmacatuba.mcraft.voicechat.service.VoiceProximityService;
@@ -19,6 +21,7 @@ public class McraftVoiceChatPlugin extends JavaPlugin {
     private VoiceProximityService proximityService;
     private VoiceTokenProvider tokenProvider;
     private VoiceModerationProvider moderationProvider;
+    private VoiceAccessProvider accessProvider;
     private VoiceChatCommand voiceCommand;
     private boolean voiceChatEnabled;
 
@@ -70,6 +73,18 @@ public class McraftVoiceChatPlugin extends JavaPlugin {
             return;
         }
 
+        String accessEndpoint = configuredString("voice-chat.access-control.endpoint", "");
+        if (!accessEndpoint.isBlank()) {
+            try {
+                accessProvider = new HttpVoiceAccessProvider(
+                        URI.create(accessEndpoint), backendToken, Duration.ofSeconds(timeoutSeconds));
+            } catch (IllegalArgumentException exception) {
+                getLogger().severe("Remote voice access control is unavailable; verify the HTTPS endpoint and timeout settings.");
+            }
+        } else {
+            getLogger().warning("Remote voice participant revocation is unavailable until voice-chat.access-control.endpoint is configured.");
+        }
+
         String moderationEndpoint = configuredString("voice-chat.moderation.endpoint", "");
         if (!moderationEndpoint.isBlank()) {
             try {
@@ -82,7 +97,7 @@ public class McraftVoiceChatPlugin extends JavaPlugin {
             getLogger().warning("Moderation commands are disabled until voice-chat.moderation.endpoint is configured.");
         }
 
-        playerManager = new VoicePlayerManager(this, tokenProvider);
+        playerManager = new VoicePlayerManager(this, tokenProvider, accessProvider);
         voiceCommand.setPlayerManager(playerManager);
         proximityService = new VoiceProximityService(this, playerManager);
         getServer().getMessenger().registerIncomingPluginChannel(this, VoiceMessageCodec.CHANNEL, playerManager);
@@ -160,5 +175,9 @@ public class McraftVoiceChatPlugin extends JavaPlugin {
 
     public boolean isServerModerationAvailable() {
         return moderationProvider != null;
+    }
+
+    public boolean isServerAccessControlAvailable() {
+        return accessProvider != null;
     }
 }
