@@ -49,9 +49,15 @@ public final class VoiceProximityService {
             JsonArray nearby = new JsonArray();
             JsonArray muted = new JsonArray();
 
-            for (PlayerSnapshot speakerSnapshot : index.candidates(
+            List<PlayerSnapshot> candidates = index.candidates(
                     listenerSnapshot.worldId(), listenerSnapshot.location().getX(),
-                    listenerSnapshot.location().getZ())) {
+                    listenerSnapshot.location().getZ());
+            candidates.sort(Comparator
+                    .comparingDouble((PlayerSnapshot candidate) ->
+                            listenerSnapshot.location().distanceSquared(candidate.location()))
+                    .thenComparing(candidate -> candidate.player().getUniqueId()));
+
+            for (PlayerSnapshot speakerSnapshot : candidates) {
                 Player speaker = speakerSnapshot.player();
                 if (speaker.getUniqueId().equals(listener.getUniqueId()) || !speaker.isOnline()) continue;
                 if (listenerSnapshot.location().distanceSquared(speakerSnapshot.location()) > hearingRangeSquared) {
