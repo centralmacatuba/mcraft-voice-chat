@@ -16,6 +16,10 @@ The format is based on Keep a Changelog and the project follows Semantic Version
 - CI build artifacts and tag-based GitHub releases.
 - Contribution guidelines, code of conduct, and backend contract documentation.
 - Runtime permission revalidation that invalidates local active and pending sessions when access is revoked.
+- Spatial-grid proximity candidate lookup with exact distance checks and deterministic bounded updates (maximum 128 nearby identities per listener).
+- Atomic config replacement for durable moderation revision counters and the local mute mirror.
+- Explicit contract and integration tests for ordered LiveKit side effects, including stale in-flight API calls.
+- A Gradle verification task that enforces patched Guava 33.8.0-jre on Paper compile and test classpaths.
 
 ### Changed
 - Default and maximum token lifetime reduced to 600 seconds.
@@ -25,6 +29,8 @@ The format is based on Keep a Changelog and the project follows Semantic Version
 - Plugin-message strings use strict UTF-8 handling.
 - Gradle dependency verification with SHA-256 checksums and actionlint validation for GitHub Actions workflows.
 - Voice status distinguishes local configuration from backend connectivity, which is checked only when requests are made.
+- Proximity update intervals are clamped to 1..1200 ticks; oversized proximity lists are bounded and failed payloads are not cached as delivered.
+- Moderation success is not reported as locally persisted if the atomic local mirror write fails; the remote backend confirmation is reported separately.
 - CI runs on pushes to principal, pull requests targeting principal, and manual dispatch.
 
 ### Security
