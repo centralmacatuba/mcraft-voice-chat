@@ -85,8 +85,8 @@ jobs:
           if changed:
               raise SystemExit(f'Generated metadata removed or changed {len(changed)} existing checksums: {changed[:5]}')
           added = len(new_entries) - len(old_entries)
-          if added <= 0:
-              raise SystemExit('No new checksum entries were generated; refusing to create an empty approval commit')
+          if added < 0:
+              raise SystemExit('Generated metadata unexpectedly has fewer checksums than the trusted baseline')
           for root in (old, new):
               config = root.find('g:configuration', ns)
               if config is None or config.findtext('g:verify-metadata', namespaces=ns) != 'true':
@@ -105,8 +105,12 @@ jobs:
         run: |
           git diff --check
           git add gradle/verification-metadata.xml
-          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'security: approve dependency verification checksums'
-          git push origin "HEAD:${GITHUB_REF_NAME}"
+          if git diff --cached --quiet; then
+            echo 'No new checksum entries; existing verified metadata is already current.'
+          else
+            git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'security: approve dependency verification checksums'
+            git push origin "HEAD:${GITHUB_REF_NAME}"
+          fi
 
       - name: Run OWASP Dependency-Check audit
         id: audit
