@@ -48,6 +48,17 @@ jobs:
         run: docker run --rm -v "$PWD:/repo" -w /repo rhysd/actionlint:1.7.11 -color
       - name: Run tests and build plugin
         run: ./gradlew --no-daemon --warning-mode all clean test build
+      - name: Verify distributable JAR contents
+        shell: bash
+        run: |
+          set -euo pipefail
+          jar_file=$(find build/libs -maxdepth 1 -type f -name '*.jar' -print -quit)
+          test -n "$jar_file"
+          jar tf "$jar_file" | grep -qx 'META-INF/LICENSE'
+          if jar tf "$jar_file" | grep -q '^com/google/common/'; then
+            echo "Guava classes must not be bundled in the plugin JAR." >&2
+            exit 1
+          fi
       - name: Upload plugin JAR
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
