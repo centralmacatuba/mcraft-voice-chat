@@ -35,6 +35,8 @@ class McraftVoiceChatPluginIntegrationTest {
         assertTrue(plugin.isEnabled(), "Missing optional backend configuration must not disable the plugin");
         assertFalse(plugin.isVoiceChatConfigured(), "Voice chat must report unavailable without a token backend");
         assertFalse(plugin.isServerModerationAvailable(), "Moderation must remain unavailable without its backend");
+        assertFalse(plugin.isServerAccessControlAvailable(),
+                "Remote participant revocation must remain unavailable without its access-control endpoint");
         assertEquals(0, plugin.getActiveVoiceSessionCount());
 
         assertNotNull(plugin.getCommand("mcraftvoice"));
