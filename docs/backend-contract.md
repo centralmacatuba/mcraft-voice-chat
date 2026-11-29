@@ -77,7 +77,7 @@ The backend must first look up an existing `operationId` in its idempotency reco
 2. persist the policy by server, room, and participant UUID together with the highest accepted revision and operation ID;
 3. accept a mutation only when its revision is strictly greater than the stored revision, then atomically persist the revision, operation ID, and desired mute state before applying LiveKit effects;
 4. reject a lower revision without changing the stored policy or LiveKit permissions, even if that HTTP request arrives after a newer mutation;
-5. if the same operation ID and revision are received again with the identical payload, return the original successful result without applying a second logical mutation; reject reuse with a different payload;
+5. if the same operation ID and revision are received again with the identical payload, return the original operation result without applying a second logical mutation; however, do not return 2xx until the latest accepted revision/state is effectively reconciled in LiveKit. Reject reuse with a different payload;
 6. update connected participants so `canPublish=false` when muted and restore the intended permission when unmuted;
 7. apply persisted policy to future tokens, including after reconnects.
 
