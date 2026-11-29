@@ -12,6 +12,11 @@ voice-chat:
     room: "minecraft-survival"
     hearing-range: 32.0
     moderated: true
+  access-control:
+    # Optional HTTPS endpoint that synchronizes the Paper permission source and revokes
+    # existing LiveKit participants when mcraftvoice.use is removed.
+    # It must implement the access-control contract in docs/backend-contract.md.
+    endpoint: ""
   moderation:
     # HTTPS endpoint that persists mute policy and updates LiveKit participants.
     # Without it, moderation commands remain unavailable.
