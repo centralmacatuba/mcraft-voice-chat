@@ -150,13 +150,6 @@ tasks.register("verifySecurityDependencyResolution") {
             configurations.compileClasspath.get(),
             configurations.testRuntimeClasspath.get(),
         )
-        val resolved = configurationsToCheck.flatMap { configuration ->
-            configuration.incoming.resolutionResult.allComponents.mapNotNull { component ->
-                component.moduleVersion?.let { module ->
-                    "${module.group}:${module.name}" to module.version
-                }
-            }
-        }.groupBy({ it.first }, { it.second })
         configurationsToCheck.forEach { configuration ->
             val resolvedModules = configuration.incoming.resolutionResult.allComponents
                 .mapNotNull { component ->
