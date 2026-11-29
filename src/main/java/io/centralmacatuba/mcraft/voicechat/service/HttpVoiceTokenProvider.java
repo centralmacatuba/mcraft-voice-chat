@@ -60,7 +60,7 @@ public final class HttpVoiceTokenProvider implements VoiceTokenProvider {
         this.client = Objects.requireNonNull(client, "client");
     }
 
-    private static HttpClient createHttpClient(Duration timeout) {
+    static HttpClient createHttpClient(Duration timeout) {
         HttpClient.Builder builder = HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NEVER);
         if (timeout != null && !timeout.isZero() && !timeout.isNegative()) builder.connectTimeout(timeout);
         return builder.build();
