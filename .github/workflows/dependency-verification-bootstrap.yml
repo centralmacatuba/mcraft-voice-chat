@@ -2,10 +2,10 @@ name: Dependency Verification Bootstrap
 
 on:
   workflow_dispatch:
-  # Temporary one-branch trigger to generate reviewed checksum candidates for PR #10.
-  push:
+  # Temporary PR trigger to generate reviewed checksum candidates for PR #10.
+  pull_request:
     branches:
-      - feat/dependency-vulnerability-audit
+      - feat/initial-paper-implementation
 
 permissions:
   contents: read
