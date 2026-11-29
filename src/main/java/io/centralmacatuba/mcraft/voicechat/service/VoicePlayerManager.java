@@ -212,9 +212,6 @@ public final class VoicePlayerManager implements PluginMessageListener, Listener
         JsonObject payload = new JsonObject();
         payload.add("players", nearbyPlayers);
         payload.add("forceMuted", mutedIdentities);
-        String serialized = payload.toString();
-        if (serialized.equals(lastNearbyPayloads.get(player.getUniqueId()))) return;
-
         // Keep the proximity update bounded even if a crowded room or unusually long names
         // produce a payload larger than the signed-i16 pstring limit.
         Set<String> mutedIds = new HashSet<>();
@@ -235,6 +232,7 @@ public final class VoicePlayerManager implements PluginMessageListener, Listener
             boundedPayload.add("players", boundedNearby);
             boundedPayload.add("forceMuted", boundedMuted);
             String boundedSerialized = boundedPayload.toString();
+            if (boundedSerialized.equals(lastNearbyPayloads.get(player.getUniqueId()))) return;
             final byte[] encoded;
             try {
                 encoded = VoiceMessageCodec.encode("nearby", boundedPayload);
