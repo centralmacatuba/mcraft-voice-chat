@@ -39,6 +39,7 @@ public final class VoicePlayerManager implements PluginMessageListener, Listener
     private static final int MAX_NEARBY_PLAYERS = 128;
     private final McraftVoiceChatPlugin plugin;
     private final VoiceTokenProvider tokenProvider;
+    private final VoiceAccessProvider accessProvider;
     private final Map<UUID, Player> activePlayers = new HashMap<>();
     private final Map<UUID, Long> pendingRequests = new HashMap<>();
     private final Map<UUID, Long> failedRequestCooldowns = new HashMap<>();
@@ -46,11 +47,21 @@ public final class VoicePlayerManager implements PluginMessageListener, Listener
     private final Map<UUID, Long> malformedLogTimes = new HashMap<>();
     private final Map<UUID, String> lastNearbyPayloads = new HashMap<>();
     private final Set<UUID> forceMuted = new HashSet<>();
+    private final Map<UUID, Boolean> remotePermissionStates = new HashMap<>();
+    private final Map<UUID, Boolean> pendingPermissionStates = new HashMap<>();
+    private final Map<UUID, Long> latestPermissionRevisions = new HashMap<>();
+    private final Map<UUID, Long> permissionRetryAfter = new HashMap<>();
     private final AtomicLong requestSequence = new AtomicLong();
 
     public VoicePlayerManager(McraftVoiceChatPlugin plugin, VoiceTokenProvider tokenProvider) {
+        this(plugin, tokenProvider, null);
+    }
+
+    public VoicePlayerManager(McraftVoiceChatPlugin plugin, VoiceTokenProvider tokenProvider,
+                              VoiceAccessProvider accessProvider) {
         this.plugin = plugin;
         this.tokenProvider = tokenProvider;
+        this.accessProvider = accessProvider;
         for (String value : plugin.getConfig().getStringList("voice-chat.moderation.muted-players")) {
             try {
                 forceMuted.add(UUID.fromString(value));
@@ -89,7 +100,11 @@ public final class VoicePlayerManager implements PluginMessageListener, Listener
 
     @EventHandler
     public void onPlayerJoin(PlayerJoinEvent event) {
-        Bukkit.getScheduler().runTask(plugin, () -> announceAvailable(event.getPlayer()));
+        Player player = event.getPlayer();
+        if (accessProvider != null && !player.hasPermission("mcraftvoice.use")) {
+            syncPermissionState(player, false, null, player.getName(), false);
+        }
+        Bukkit.getScheduler().runTask(plugin, () -> announceAvailable(player));
     }
 
     @EventHandler
@@ -133,7 +148,12 @@ public final class VoicePlayerManager implements PluginMessageListener, Listener
         long requestId = requestSequence.incrementAndGet();
         String playerName = player.getName();
         pendingRequests.put(playerId, requestId);
-        requestCredentials(playerId, playerName, requestId, forceMuted.contains(playerId));
+        boolean requestedForceMuted = forceMuted.contains(playerId);
+        if (accessProvider != null && !Boolean.TRUE.equals(remotePermissionStates.get(playerId))) {
+            syncPermissionState(player, true, requestId, playerName, requestedForceMuted);
+        } else {
+            requestCredentials(playerId, playerName, requestId, requestedForceMuted);
+        }
     }
 
     private void requestCredentials(UUID playerId, String playerName, long requestId, boolean requestedForceMuted) {
@@ -199,17 +219,118 @@ public final class VoicePlayerManager implements PluginMessageListener, Listener
     public void enforceCurrentPermissions() {
         for (Player player : new ArrayList<>(activePlayers.values())) {
             if (!player.isOnline() || !player.hasPermission("mcraftvoice.use")) {
-                // The current upstream protocol has no server-to-client disable action.
-                // Drop the server-side session and prevent stale token responses from restoring it.
+                // Drop local state immediately; the remote admission update is asynchronous.
                 disable(player.getUniqueId());
+                if (player.isOnline()) {
+                    syncPermissionState(player, false, null, player.getName(), false);
+                }
             }
         }
         for (Map.Entry<UUID, Long> pending : new ArrayList<>(pendingRequests.entrySet())) {
             Player player = Bukkit.getPlayer(pending.getKey());
             if (player == null || !player.isOnline() || !player.hasPermission("mcraftvoice.use")) {
                 pendingRequests.remove(pending.getKey(), pending.getValue());
+                if (player != null && player.isOnline()) {
+                    syncPermissionState(player, false, null, player.getName(), false);
+                }
             }
         }
+        if (accessProvider != null) {
+            // Also synchronize players who have no active voice session, and retry failed revocations.
+            for (Player player : Bukkit.getOnlinePlayers()) {
+                if (!player.hasPermission("mcraftvoice.use")) {
+                    syncPermissionState(player, false, null, player.getName(), false);
+                }
+            }
+        }
+    }
+
+    /**
+     * Persists and sends the Paper permission-source state before issuing a token or after
+     * access is revoked. Backend revisions fence late/out-of-order requests.
+     */
+    private void syncPermissionState(Player player, boolean allowed, Long pendingRequestId,
+                                     String playerName, boolean requestedForceMuted) {
+        if (accessProvider == null) {
+            if (pendingRequestId != null) {
+                requestCredentials(player.getUniqueId(), playerName, pendingRequestId, requestedForceMuted);
+            }
+            return;
+        }
+
+        UUID playerId = player.getUniqueId();
+        if (allowed && Boolean.TRUE.equals(remotePermissionStates.get(playerId))) {
+            if (pendingRequestId != null) {
+                requestCredentials(playerId, playerName, pendingRequestId, requestedForceMuted);
+            }
+            return;
+        }
+        if (!allowed && Boolean.FALSE.equals(remotePermissionStates.get(playerId))) return;
+        if (!allowed && Boolean.FALSE.equals(pendingPermissionStates.get(playerId))) return;
+        Long retryAt = permissionRetryAfter.get(playerId);
+        if (!allowed && retryAt != null && retryAt > System.currentTimeMillis()) return;
+
+        final long revision;
+        try {
+            revision = allocateAccessRevision(playerId);
+        } catch (RuntimeException exception) {
+            plugin.getLogger().log(Level.SEVERE,
+                    "Could not persist remote voice access revision for " + playerId + "; refusing access sync.",
+                    exception);
+            if (pendingRequestId != null && Long.valueOf(pendingRequestId).equals(pendingRequests.get(playerId))) {
+                pendingRequests.remove(playerId);
+                failedRequestCooldowns.put(playerId, System.currentTimeMillis() + FAILURE_COOLDOWN_MILLIS);
+            }
+            return;
+        }
+
+        UUID operationId = UUID.randomUUID();
+        pendingPermissionStates.put(playerId, allowed);
+        latestPermissionRevisions.put(playerId, revision);
+        accessProvider.setPermissionAllowed(playerId, plugin.getServerId(), plugin.getRoomName(),
+                        allowed, revision, operationId)
+                .whenComplete((ignored, error) -> {
+                    if (!plugin.isEnabled()) return;
+                    try {
+                        Bukkit.getScheduler().runTask(plugin, () -> completePermissionSync(
+                                playerId, allowed, revision, pendingRequestId, playerName,
+                                requestedForceMuted, error));
+                    } catch (IllegalPluginAccessException ignoredException) {
+                        // Plugin disabled while the access-control request was completing.
+                    }
+                });
+    }
+
+    private void completePermissionSync(UUID playerId, boolean allowed, long revision, Long pendingRequestId,
+                                        String playerName, boolean requestedForceMuted, Throwable error) {
+        if (!Long.valueOf(revision).equals(latestPermissionRevisions.get(playerId))) return;
+        pendingPermissionStates.remove(playerId);
+        if (error != null) {
+            permissionRetryAfter.put(playerId, System.currentTimeMillis() + FAILURE_COOLDOWN_MILLIS);
+            plugin.getLogger().log(Level.WARNING,
+                    "Remote voice access state could not be synchronized for " + playerId, error);
+            if (pendingRequestId != null && pendingRequestId.equals(pendingRequests.get(playerId))) {
+                pendingRequests.remove(playerId);
+                failedRequestCooldowns.put(playerId, System.currentTimeMillis() + FAILURE_COOLDOWN_MILLIS);
+            }
+            return;
+        }
+
+        remotePermissionStates.put(playerId, allowed);
+        permissionRetryAfter.remove(playerId);
+        if (pendingRequestId == null || !pendingRequestId.equals(pendingRequests.get(playerId))) return;
+
+        Player onlinePlayer = Bukkit.getPlayer(playerId);
+        if (onlinePlayer == null || !onlinePlayer.isOnline()) {
+            pendingRequests.remove(playerId);
+            return;
+        }
+        if (!onlinePlayer.hasPermission("mcraftvoice.use")) {
+            pendingRequests.remove(playerId);
+            syncPermissionState(onlinePlayer, false, null, playerName, false);
+            return;
+        }
+        requestCredentials(playerId, playerName, pendingRequestId, requestedForceMuted);
     }
 
     public void sendNearby(Player player, JsonArray nearbyPlayers, JsonArray mutedIdentities) {
@@ -293,6 +414,25 @@ public final class VoicePlayerManager implements PluginMessageListener, Listener
         return next;
     }
 
+    /** Allocates and durably stores the next remote permission-state revision. */
+    public long allocateAccessRevision(UUID playerId) {
+        String path = "voice-chat.access-control.revisions." + playerId;
+        long current = plugin.getConfig().getLong(path, 0L);
+        if (current == Long.MAX_VALUE) {
+            throw new IllegalStateException("Access-control revision counter is exhausted for this player.");
+        }
+        long next = current + 1L;
+        plugin.getConfig().set(path, next);
+        try {
+            saveConfigAtomically();
+        } catch (IOException exception) {
+            plugin.getLogger().log(Level.SEVERE,
+                    "Could not persist access-control revision; refusing the permission update.", exception);
+            throw new IllegalStateException("Could not persist access-control revision.", exception);
+        }
+        return next;
+    }
+
     /** Persist the local mirror only after the trusted backend confirms enforcement. */
     public void setForceMuted(UUID playerId, boolean muted) throws IOException {
         Set<UUID> updated = new HashSet<>(forceMuted);
@@ -339,6 +479,10 @@ public final class VoicePlayerManager implements PluginMessageListener, Listener
         requestCooldowns.clear();
         malformedLogTimes.clear();
         lastNearbyPayloads.clear();
+        remotePermissionStates.clear();
+        pendingPermissionStates.clear();
+        latestPermissionRevisions.clear();
+        permissionRetryAfter.clear();
         forceMuted.clear();
     }
 
