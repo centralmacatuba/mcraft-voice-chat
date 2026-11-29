@@ -56,6 +56,11 @@ public final class VoiceChatCommand implements CommandExecutor, TabCompleter {
                     .append(Component.text(plugin.isServerModerationAvailable()
                                     ? "configurada; conectividade não verificada (testada ao moderar)" : "não configurada",
                             plugin.isServerModerationAvailable() ? NamedTextColor.GREEN : NamedTextColor.RED)));
+            sender.sendMessage(Component.text("Revogação remota de participantes: ", NamedTextColor.GRAY)
+                    .append(Component.text(plugin.isServerAccessControlAvailable()
+                                    ? "configurada; conectividade testada ao sincronizar permissões"
+                                    : "não configurada (somente limpeza local)",
+                            plugin.isServerAccessControlAvailable() ? NamedTextColor.GREEN : NamedTextColor.YELLOW)));
             return true;
         }
         if (args.length == 2 && (args[0].equalsIgnoreCase("mute") || args[0].equalsIgnoreCase("unmute"))) {
