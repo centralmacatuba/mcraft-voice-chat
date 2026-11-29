@@ -43,6 +43,47 @@ jobs:
         continue-on-error: true
         run: ./gradlew --no-daemon --stacktrace --write-verification-metadata sha256 -PdependencyAudit resolveAuditConfigurations help
 
+      - name: Verify and add JetBrains annotations POM checksum
+        if: steps.generate.outcome == 'success'
+        run: |
+          set -euo pipefail
+          base='https://repo.maven.apache.org/maven2/org/jetbrains/annotations/26.0.2-1'
+          curl --fail --silent --show-error --location "$base/annotations-26.0.2-1.pom" -o "${RUNNER_TEMP}/annotations-26.0.2-1.pom"
+          curl --fail --silent --show-error --location "$base/annotations-26.0.2-1.pom.sha256" -o "${RUNNER_TEMP}/annotations-26.0.2-1.pom.sha256"
+          expected="$(awk '{print $1}' "${RUNNER_TEMP}/annotations-26.0.2-1.pom.sha256")"
+          actual="$(sha256sum "${RUNNER_TEMP}/annotations-26.0.2-1.pom" | awk '{print $1}')"
+          test -n "$expected" && test "$actual" = "$expected"
+          python3 - "$actual" <<'PY'
+          import re
+          import sys
+          from pathlib import Path
+          path = Path('gradle/verification-metadata.xml')
+          content = path.read_text(encoding='utf-8')
+          component = '<component group="org.jetbrains" name="annotations" version="26.0.2-1">'
+          start = content.find(component)
+          if start < 0:
+              raise SystemExit('Expected JetBrains annotations component was not found')
+          end = content.find('</component>', start)
+          if end < 0:
+              raise SystemExit('Malformed JetBrains annotations component')
+          block = content[start:end]
+          artifact_name = 'annotations-26.0.2-1.pom'
+          entry = re.search(r'<artifact name="' + re.escape(artifact_name) + r'">.*?</artifact>', block, re.S)
+          checksum = sys.argv[1]
+          if entry:
+              existing = re.search(r'<sha256 value="([0-9a-f]{64})"', entry.group(0))
+              if not existing or existing.group(1) != checksum:
+                  raise SystemExit('Existing JetBrains POM checksum conflicts with Maven Central published checksum')
+          else:
+              addition = (
+                  '         <artifact name="' + artifact_name + '">\\n'
+                  '            <sha256 value="' + checksum + '" origin="Maven Central published .sha256, cross-checked against downloaded POM"/>\\n'
+                  '         </artifact>\\n'
+              )
+              content = content[:end] + addition + content[end:]
+              path.write_text(content, encoding='utf-8')
+          print('JetBrains annotations POM SHA-256 independently matched Maven Central sidecar.')
+          PY
       - name: Retain checksum candidate metadata
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
