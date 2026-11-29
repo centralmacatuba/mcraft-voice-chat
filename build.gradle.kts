@@ -30,6 +30,16 @@ dependencies {
     testImplementation("org.junit.jupiter:junit-jupiter:5.12.2")
     testImplementation("org.mockbukkit.mockbukkit:mockbukkit-v1.21:4.116.3")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher:1.12.2")
+
+    constraints {
+        // Paper currently brings Guava transitively; keep every resolved classpath on a patched release.
+        compileOnly("com.google.guava:guava:33.8.0-jre") {
+            because("Fixes CVE-2026-102554; keep the Paper compile classpath on a patched Guava release.")
+        }
+        testImplementation("com.google.guava:guava:33.8.0-jre") {
+            because("Keep the Paper test classpath on the same patched Guava release.")
+        }
+    }
 }
 
 java {
