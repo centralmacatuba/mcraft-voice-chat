@@ -2,6 +2,11 @@ name: Dependency Verification Bootstrap
 
 on:
   workflow_dispatch:
+  # Run the one-time checksum bootstrap on this PR branch so candidates can be
+  # reviewed and committed without weakening dependency verification.
+  push:
+    branches:
+      - feat/initial-paper-implementation
 
 permissions:
   contents: read
