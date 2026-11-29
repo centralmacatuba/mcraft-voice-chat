@@ -43,6 +43,21 @@ class McraftVoiceChatPluginIntegrationTest {
         assertTrue(server.dispatchCommand(server.getConsoleSender(), "mcraftvoice status"));
     }
 
+
+    @Test
+    void disablesPluginWhenConfiguredAccessControlEndpointIsInvalid() {
+        assertNotNull(System.getenv("PATH"), "The test runtime must provide PATH.");
+
+        plugin.getConfig().set("voice-chat.token-provider.endpoint", "https://token.example/session");
+        plugin.getConfig().set("voice-chat.token-provider.bearer-token-env", "PATH");
+        plugin.getConfig().set("voice-chat.access-control.endpoint", "http://backend.example/access");
+
+        plugin.onEnable();
+
+        assertFalse(plugin.isEnabled(),
+                "An invalid configured access-control endpoint must not silently disable remote authorization.");
+    }
+
     @Test
     void registersTheShortCommandAlias() {
         assertTrue(server.dispatchCommand(server.getConsoleSender(), "mcvoice status"));
