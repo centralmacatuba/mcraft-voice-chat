@@ -259,16 +259,18 @@ public final class VoicePlayerManager implements PluginMessageListener, Listener
         }
 
         UUID playerId = player.getUniqueId();
-        if (allowed && Boolean.TRUE.equals(remotePermissionStates.get(playerId))) {
+        Boolean pendingState = pendingPermissionStates.get(playerId);
+        if (allowed && Boolean.TRUE.equals(remotePermissionStates.get(playerId)) && pendingState == null) {
             if (pendingRequestId != null) {
                 requestCredentials(playerId, playerName, pendingRequestId, requestedForceMuted);
             }
             return;
         }
-        if (!allowed && Boolean.FALSE.equals(remotePermissionStates.get(playerId))) return;
-        if (!allowed && Boolean.FALSE.equals(pendingPermissionStates.get(playerId))) return;
+        if (!allowed && Boolean.FALSE.equals(remotePermissionStates.get(playerId)) && pendingState == null) return;
+        if (!allowed && Boolean.FALSE.equals(pendingState)) return;
         Long retryAt = permissionRetryAfter.get(playerId);
-        if (!allowed && retryAt != null && retryAt > System.currentTimeMillis()) return;
+        if (!allowed && !Boolean.TRUE.equals(pendingState)
+                && retryAt != null && retryAt > System.currentTimeMillis()) return;
 
         final long revision;
         try {
@@ -318,7 +320,9 @@ public final class VoicePlayerManager implements PluginMessageListener, Listener
         if (!Long.valueOf(revision).equals(latestPermissionRevisions.get(playerId))) return;
         pendingPermissionStates.remove(playerId);
         if (error != null) {
-            permissionRetryAfter.put(playerId, System.currentTimeMillis() + FAILURE_COOLDOWN_MILLIS);
+            if (!allowed) {
+                permissionRetryAfter.put(playerId, System.currentTimeMillis() + FAILURE_COOLDOWN_MILLIS);
+            }
             plugin.getLogger().log(Level.WARNING,
                     "Remote voice access state could not be synchronized for " + playerId, error);
             if (pendingRequestId != null && pendingRequestId.equals(pendingRequests.get(playerId))) {
