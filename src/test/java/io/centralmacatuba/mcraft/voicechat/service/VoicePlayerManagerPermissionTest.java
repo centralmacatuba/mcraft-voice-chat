@@ -204,6 +204,27 @@ class VoicePlayerManagerPermissionTest {
                 "A token response completing after permission loss must never activate a session.");
     }
 
+
+    @Test
+    void failsClosedAndDoesNotRequestTokenWhenPermissionGrantCannotBeSynchronized() throws Exception {
+        AtomicInteger tokenRequests = new AtomicInteger();
+        VoiceAccessProvider accessProvider = (uuid, serverId, room, allowed, revision, operationId) ->
+                CompletableFuture.failedFuture(new IllegalStateException("backend unavailable"));
+        VoicePlayerManager manager = new VoicePlayerManager(plugin,
+                (uuid, username, serverId, room, forceMuted) -> {
+                    tokenRequests.incrementAndGet();
+                    return CompletableFuture.completedFuture(credentials());
+                }, accessProvider);
+        Player player = server.addPlayer();
+
+        manager.onPluginMessageReceived(VoiceMessageCodec.CHANNEL, player,
+                VoiceMessageCodec.encode("enable", new JsonObject()));
+        server.getScheduler().performOneTick();
+
+        assertEquals(0, tokenRequests.get());
+        assertTrue(manager.getActivePlayers().isEmpty());
+    }
+
     @Test
     void persistsMonotonicAccessControlRevisionsBeforeReturning() {
         VoicePlayerManager manager = new VoicePlayerManager(plugin,
