@@ -362,6 +362,7 @@ class VoicePlayerManagerPermissionTest {
     @Test
     void rejectsOversizedConfigBeforeActivatingVoiceSession() throws Exception {
         Player player = server.addPlayer();
+        player.addAttachment(plugin).setPermission("mcraftvoice.use", true);
         VoicePlayerManager manager = new VoicePlayerManager(plugin,
                 (uuid, username, serverId, room, forceMuted) ->
                         CompletableFuture.completedFuture(new VoiceCredentials(
