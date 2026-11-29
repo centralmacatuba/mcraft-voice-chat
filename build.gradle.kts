@@ -144,16 +144,36 @@ tasks.jar {
 if (gradle.startParameter.projectProperties.containsKey("dependencyAudit")) {
     tasks.register("resolveAuditConfigurations") {
         group = "verification"
-        description = "Resolves all project configurations scanned by OWASP Dependency-Check."
+        description = "Resolves all project configurations and their Maven POM metadata for OWASP Dependency-Check."
         doLast {
-            listOf(
+            val configurationNames = listOf(
                 "compileClasspath",
                 "runtimeClasspath",
                 "testCompileClasspath",
                 "testRuntimeClasspath",
-            ).forEach { configurationName ->
-                val resolvedFiles = configurations.getByName(configurationName).resolve()
+            )
+            val moduleCoordinates = linkedSetOf<String>()
+
+            configurationNames.forEach { configurationName ->
+                val configuration = configurations.getByName(configurationName)
+                configuration.incoming.resolutionResult.allComponents
+                    .mapNotNull { it.moduleVersion }
+                    .forEach { module ->
+                        moduleCoordinates += "${module.group}:${module.name}:${module.version}"
+                    }
+                val resolvedFiles = configuration.resolve()
                 logger.lifecycle("Resolved $configurationName: ${resolvedFiles.size} files")
+            }
+
+            // Gradle may prefer .module metadata and therefore never download the POM.
+            // Dependency-Check's Maven analyzer also reads POMs, so resolve each as an
+            // explicit artifact to let --write-verification-metadata record its SHA-256.
+            val pomDependencies = moduleCoordinates.map { coordinate ->
+                dependencies.create("$coordinate@pom")
+            }
+            if (pomDependencies.isNotEmpty()) {
+                val pomFiles = configurations.detachedConfiguration(*pomDependencies.toTypedArray()).resolve()
+                logger.lifecycle("Resolved Maven POM metadata: ${pomFiles.size} files")
             }
         }
     }
