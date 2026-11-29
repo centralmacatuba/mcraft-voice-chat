@@ -88,6 +88,9 @@ val pluginVersionForResources = project.version.toString()
 repositories {
     mavenCentral()
     maven("https://repo.papermc.io/repository/maven-public/")
+    if (gradle.startParameter.projectProperties.containsKey("dependencyGraphAudit")) {
+        gradlePluginPortal()
+    }
 }
 
 dependencies {
