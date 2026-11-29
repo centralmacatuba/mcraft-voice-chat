@@ -81,7 +81,19 @@ The backend must first look up an existing `operationId` in its idempotency reco
 6. update connected participants so `canPublish=false` when muted and restore the intended permission when unmuted;
 7. apply persisted policy to future tokens, including after reconnects.
 
-The revision check and policy write must be one atomic database transaction or equivalent compare-and-set operation. Do not implement the check as a separate read followed by an unconditional write. The current plugin stores its revision counter in the local Paper configuration, so each `serverId` must identify one installation with a single active writer. If multiple active instances share one `serverId`, they must use a shared revision allocator; independent local counters are not sufficient.
+The revision check and policy write must be one atomic database transaction or equivalent compare-and-set operation. Do not implement the check as a separate read followed by an unconditional write.
+
+**Ordering the LiveKit side effects is a separate requirement from ordering database writes.** A stale LiveKit API call can finish after a newer mutation and leave the participant in the wrong effective state even when the database contains the newest revision. The backend must therefore:
+- serialize LiveKit mutations per `(authenticatedServerId, room, playerUuid)`, or use an equivalent fencing/reconciliation design;
+- persist the desired state and revision before scheduling the external effect;
+- before applying a queued effect, compare it with the latest accepted revision and skip obsolete work;
+- account for an already in-flight older LiveKit request: after it completes, re-read the latest persisted revision/state and reconcile LiveKit to that state before the per-participant worker is considered caught up;
+- never allow completion of an older operation to become the final effective LiveKit state after a newer revision has been accepted;
+- test deliberately delayed/out-of-order LiveKit API completions, not only out-of-order HTTP arrival or database writes.
+
+A database transaction plus an asynchronous outbox alone is not sufficient unless the worker also provides per-participant serialization/fencing and reconciliation after in-flight calls. A successful HTTP response must not be interpreted as proof of effective mute enforcement unless the backend's response semantics guarantee that the requested state (or a newer accepted state) has been applied. If the backend returns success when only an outbox event has been persisted, that weaker acknowledgement must be explicitly represented in the API contract rather than being reported as completed enforcement.
+
+The current plugin stores its revision counter in the local Paper configuration, so each `serverId` must identify one installation with a single active writer. If multiple active instances share one `serverId`, they must use a shared revision allocator; independent local counters are not sufficient.
 
 ### Timeout and unknown outcomes
 
