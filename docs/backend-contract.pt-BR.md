@@ -49,6 +49,40 @@ O LiveKit renova os tokens de acesso de clientes conectados; portanto, um client
 
 O plugin decodifica e valida as claims, mas não verifica criptograficamente a assinatura do JWT. A assinatura e sua confiança continuam sob responsabilidade do backend confiável e do LiveKit.
 
+## Endpoint de controle de acesso
+
+**Requisição:** `POST <voice-chat.access-control.endpoint>`
+
+Use a mesma autenticação do servidor e os mesmos cabeçalhos de conteúdo do endpoint de tokens.
+
+Corpo:
+
+```json
+{
+  "playerUuid": "00000000-0000-0000-0000-000000000000",
+  "serverId": "mcraft",
+  "room": "minecraft-survival",
+  "source": "paper-permission",
+  "allowed": false,
+  "revision": 7,
+  "operationId": "22222222-2222-4222-8222-222222222222"
+}
+```
+
+O plugin também envia `Idempotency-Key: <operationId>`. A origem `paper-permission` representa somente a permissão Paper `mcraftvoice.use`. O backend deve mantê-la separada das políticas de moderação, conta e administração: `allowed=true` limpa apenas a negação dessa origem e nunca pode sobrescrever outra negação ativa.
+
+O backend deve autenticar o servidor Paper e aplicar uma verificação atômica de revisão monotônica no escopo de `(serverIdAutenticado, sala, playerUuid, origem)`. Consulte o ID da operação existente antes de rejeitar uma revisão obsoleta; reenvios idênticos são idempotentes, enquanto a reutilização com payload diferente deve ser rejeitada. Persista duravelmente o estado dessa origem e a revisão aceita antes de retornar sucesso. Uma revisão obsoleta não pode sobrescrever um estado de permissão mais novo.
+
+Para `allowed=false`, o backend deve persistir a negação de admissão, desconectar/revogar o participante atualmente conectado ao LiveKit e impedir emissão de tokens e reconexão enquanto essa origem permanecer negada. Retorne 2xx somente depois que a negação estiver durável e a revogação/desconexão do LiveKit tiver sido aceita e reconciliada. Se o backend não puder confirmar isso, retorne não-2xx. Para `allowed=true`, retorne 2xx somente depois que o estado de permissão dessa origem estiver durável; o endpoint de tokens ainda deve avaliar todas as outras fontes de política antes de emitir um token.
+
+**Alterações de acesso e emissão de tokens devem compartilhar a mesma autoridade de admissão e ser serializadas ou protegidas por fencing por servidor/sala/jogador.** Se uma revogação vencer, uma solicitação de token iniciada depois deve ser negada. Se a emissão do token já estiver em andamento quando a revogação vencer, o backend deve garantir que seu resultado não restaure o acesso: revogue/desconecte qualquer participante resultante e reconcilie o estado negado mais recente antes de confirmar a revogação. Isso se aplica ao LiveKit Cloud e self-hosted; como os comportamentos de renovação/reconexão diferem, implantações self-hosted devem aplicar a negação persistida mesmo quando um JWT já emitido continuar criptograficamente válido.
+
+O plugin envia `allowed=true` e aguarda a confirmação 2xx antes de solicitar um token de voz. Ao perder a permissão, invalida solicitações locais de token pendentes e envia `allowed=false` com uma revisão maior persistida de forma durável. Uma confirmação tardia de uma concessão antiga é ignorada localmente, mas o contrato de revisão/fencing do backend continua sendo a autoridade para a ordenação remota.
+
+O plugin verifica mudanças de permissão independentemente das atualizações de proximidade. `voice-chat.access-control.permission-check-interval-ticks` tem padrão de 20 ticks e é limitado a 1..200 ticks; portanto, o atraso observado da revogação pode chegar a esse intervalo mais o tempo de processamento do backend. Se o endpoint de controle de acesso não estiver configurado, somente o estado local/pendente do plugin será invalidado e a revogação remota do participante **não é garantida**.
+
+O plugin armazena esse contador de revisão na configuração local do Paper. Assim como na moderação, presume-se um único escritor ativo por `serverId`; várias instâncias ativas que compartilham o mesmo ID exigem um alocador de revisões compartilhado.
+
 ## Endpoint de moderação
 
 **Requisição:** `POST <voice-chat.moderation.endpoint>`
