@@ -55,6 +55,29 @@ tasks.test {
     useJUnitPlatform()
 }
 
+tasks.register("verifyGuavaResolution") {
+    group = "verification"
+    description = "Ensures Paper compile and test classpaths resolve only the patched Guava version."
+    doLast {
+        val expected = "33.8.0-jre"
+        listOf(configurations.compileClasspath.get(), configurations.testRuntimeClasspath.get()).forEach { classpath ->
+            val versions = classpath.incoming.resolutionResult.allComponents
+                .mapNotNull { component ->
+                    component.moduleVersion?.takeIf {
+                        it.group == "com.google.guava" && it.name == "guava"
+                    }?.version
+                }.toSet()
+            check(versions == setOf(expected)) {
+                "Expected only com.google.guava:guava:$expected in ${classpath.name}, found: $versions"
+            }
+        }
+    }
+}
+
+tasks.check {
+    dependsOn("verifyGuavaResolution")
+}
+
 tasks.processResources {
     filteringCharset = "UTF-8"
     inputs.property("pluginVersion", pluginVersionForResources)
