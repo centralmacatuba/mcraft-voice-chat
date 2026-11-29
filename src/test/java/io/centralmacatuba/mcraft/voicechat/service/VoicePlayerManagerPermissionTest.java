@@ -251,6 +251,57 @@ class VoicePlayerManagerPermissionTest {
         assertEquals(List.of(true, false), allowedStates);
     }
 
+
+    @Test
+    void newerPermissionGrantSupersedesAnInFlightRemoteDenial() throws Exception {
+        List<Boolean> allowedStates = new ArrayList<>();
+        List<Long> revisions = new ArrayList<>();
+        List<CompletableFuture<Void>> responses = new ArrayList<>();
+        AtomicInteger tokenRequests = new AtomicInteger();
+        VoiceAccessProvider accessProvider = (uuid, serverId, room, allowed, revision, operationId) -> {
+            allowedStates.add(allowed);
+            revisions.add(revision);
+            CompletableFuture<Void> response = new CompletableFuture<>();
+            responses.add(response);
+            return response;
+        };
+        VoicePlayerManager manager = new VoicePlayerManager(plugin,
+                (uuid, username, serverId, room, forceMuted) -> {
+                    tokenRequests.incrementAndGet();
+                    return CompletableFuture.completedFuture(credentials());
+                }, accessProvider);
+        Player player = server.addPlayer();
+        org.bukkit.permissions.PermissionAttachment attachment = player.addAttachment(plugin);
+
+        manager.onPluginMessageReceived(VoiceMessageCodec.CHANNEL, player,
+                VoiceMessageCodec.encode("enable", new JsonObject()));
+        responses.get(0).complete(null);
+        server.getScheduler().performOneTick();
+        server.getScheduler().performOneTick();
+        assertEquals(1, manager.getActivePlayers().size());
+
+        attachment.setPermission("mcraftvoice.use", false);
+        manager.enforceCurrentPermissions();
+        assertEquals(List.of(true, false), allowedStates);
+
+        attachment.setPermission("mcraftvoice.use", true);
+        Thread.sleep(1_600L);
+        manager.onPluginMessageReceived(VoiceMessageCodec.CHANNEL, player,
+                VoiceMessageCodec.encode("enable", new JsonObject()));
+
+        assertEquals(List.of(true, false, true), allowedStates);
+        assertEquals(List.of(1L, 2L, 3L), revisions);
+        responses.get(1).complete(null);
+        server.getScheduler().performOneTick();
+        assertEquals(1, tokenRequests.get(),
+                "A late denial acknowledgement must not cancel or supersede the newer grant.");
+        responses.get(2).complete(null);
+        server.getScheduler().performOneTick();
+        server.getScheduler().performOneTick();
+        assertEquals(2, tokenRequests.get());
+        assertEquals(1, manager.getActivePlayers().size());
+    }
+
     @Test
     void persistsMonotonicAccessControlRevisionsBeforeReturning() {
         VoicePlayerManager manager = new VoicePlayerManager(plugin,
