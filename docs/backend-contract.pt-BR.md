@@ -81,7 +81,19 @@ Antes da comparação de revisão, o backend deve procurar o `operationId` no re
 6. atualizar participantes conectados para `canPublish=false` quando silenciados e restaurar a permissão pretendida quando liberados;
 7. aplicar a política persistida a tokens futuros, inclusive após reconexões.
 
-A verificação da revisão e a gravação da política devem ocorrer na mesma transação atômica ou operação equivalente de compare-and-set. Não faça uma leitura separada seguida de uma gravação incondicional. O plugin atual armazena o contador de revisão na configuração local do Paper; portanto, cada `serverId` deve identificar uma instalação com apenas um escritor ativo. Se várias instâncias ativas compartilharem o mesmo `serverId`, elas precisarão usar um alocador de revisões compartilhado; contadores locais independentes não são suficientes.
+A verificação da revisão e a gravação da política devem ocorrer na mesma transação atômica ou operação equivalente de compare-and-set. Não faça uma leitura separada seguida de uma gravação incondicional.
+
+**Ordenar os efeitos no LiveKit é um requisito separado de ordenar as gravações no banco.** Uma chamada antiga à API do LiveKit pode terminar depois de uma mutação mais nova e deixar o participante no estado efetivo incorreto, mesmo que o banco contenha a revisão mais recente. Portanto, o backend deve:
+- serializar mutações LiveKit por `(serverIdAutenticado, sala, playerUuid)`, ou utilizar um mecanismo equivalente de fencing/reconciliação;
+- persistir o estado desejado e a revisão antes de agendar o efeito externo;
+- antes de aplicar um efeito enfileirado, compará-lo com a revisão aceita mais recente e ignorar trabalho obsoleto;
+- considerar uma chamada antiga do LiveKit que já esteja em andamento: depois que ela terminar, reler a revisão/estado persistidos mais recentes e reconciliar o LiveKit antes de considerar o worker daquele participante atualizado;
+- nunca permitir que a conclusão de uma operação antiga seja o estado efetivo final do LiveKit depois que uma revisão mais nova tiver sido aceita;
+- testar chamadas à API LiveKit deliberadamente atrasadas e concluídas fora de ordem, não apenas a chegada HTTP fora de ordem ou as gravações no banco.
+
+Uma transação no banco acompanhada apenas de uma outbox assíncrona não é suficiente, a menos que o worker também ofereça serialização/fencing por participante e reconciliação depois de chamadas já em andamento. Uma resposta HTTP de sucesso não deve ser interpretada como prova de aplicação efetiva do mute, a menos que a semântica da resposta garanta que o estado solicitado (ou um estado aceito mais recente) já foi aplicado. Se o backend retornar sucesso quando apenas um evento da outbox tiver sido persistido, essa confirmação mais fraca deve estar explicitamente representada no contrato da API, em vez de ser informada como aplicação concluída.
+
+O plugin atual armazena o contador de revisão na configuração local do Paper; portanto, cada `serverId` deve identificar uma instalação com apenas um escritor ativo. Se várias instâncias ativas compartilharem o mesmo `serverId`, elas precisarão usar um alocador de revisões compartilhado; contadores locais independentes não são suficientes.
 
 ### Timeout e resultados desconhecidos
 
