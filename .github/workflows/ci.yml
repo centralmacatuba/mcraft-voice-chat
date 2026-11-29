@@ -46,6 +46,13 @@ jobs:
           python3 -m json.tool .release-please-manifest.json >/dev/null
       - name: Lint GitHub Actions workflows
         run: docker run --rm -v "$PWD:/repo" -w /repo rhysd/actionlint:1.7.11@sha256:6f03470d0152251d7f07f7c4dc019dbe7024c72cd952f839544c7798843efa8f -color
+      - name: Verify incremental plugin descriptor version
+        shell: bash
+        run: |
+          set -euo pipefail
+          ./gradlew --no-daemon processResources
+          ./gradlew --no-daemon processResources -PpluginVersion=0.1.0
+          grep -qx "version: '0.1.0'" build/resources/main/plugin.yml
       - name: Run tests and build plugin
         run: ./gradlew --no-daemon --warning-mode all clean test build
       - name: Verify distributable JAR contents
