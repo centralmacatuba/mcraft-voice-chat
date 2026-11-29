@@ -137,7 +137,7 @@ The per-player queue in the plugin only serializes local dispatch. The backend c
 
 A client-side `forceMuted` hint is not enforcement. The LiveKit participant permission is the enforcement boundary. If the participant is offline, persist the policy and ensure the next token has publishing disabled.
 
-The plugin currently invalidates its local active/pending session state when `mcraftvoice.use` is revoked, but the upstream protocol has no server-to-client disable action and this repository does not yet call a backend participant-removal/admission-control operation for that event. An already connected LiveKit participant may therefore remain connected until the client disconnects or its session ends. Do not treat local permission revalidation as immediate remote revocation.
+When `mcraftvoice.use` is revoked or the player quits, the plugin immediately invalidates local active/pending session state. If `voice-chat.access-control.endpoint` is configured, it also sends a revisioned `allowed=false` update to request remote admission revocation. The actual LiveKit disconnect and reconnect denial are guaranteed only when the backend implements the ordering, fencing, and reconciliation requirements above; the plugin cannot independently prove that remote enforcement has completed. Without the endpoint, revocation is local only. The upstream protocol still has no server-to-client disable action, so do not describe local cleanup alone as immediate remote revocation.
 
 ## Operations
 
