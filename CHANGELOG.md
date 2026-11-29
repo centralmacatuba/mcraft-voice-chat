@@ -7,6 +7,8 @@ The format is based on Keep a Changelog and the project follows Semantic Version
 ## [Unreleased]
 
 ### Added
+- Deterministic spatial-index scale and correctness regression tests for 10,000 sparse/random positions and a 1,000-player dense cluster.
+- CI coverage for incremental plugin descriptor version changes without a clean build.
 - Manual end-to-end integration test plans in English and Brazilian Portuguese.
 - Gradle 9.9.2 Wrapper with pinned distribution checksum and CI verification.
 - Backend-enforced mute integration contract and HTTP moderation provider.
