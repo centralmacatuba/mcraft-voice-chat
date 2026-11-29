@@ -159,6 +159,7 @@ jobs:
           PY
 
       # Rebase onto the latest PR branch before pushing the checksum metadata commit.
+      # Git identity is configured before rebasing the generated metadata commit.
       - name: Commit validated checksum metadata
         if: steps.validate.outcome == 'success'
         run: |
