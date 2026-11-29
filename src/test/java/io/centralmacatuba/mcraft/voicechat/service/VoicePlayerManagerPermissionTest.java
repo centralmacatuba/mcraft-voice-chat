@@ -12,6 +12,9 @@ import org.junit.jupiter.api.Test;
 import org.mockbukkit.mockbukkit.MockBukkit;
 import org.mockbukkit.mockbukkit.ServerMock;
 import java.io.File;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -251,6 +254,47 @@ class VoicePlayerManagerPermissionTest {
         assertEquals(List.of(true, false), allowedStates);
     }
 
+
+
+    @Test
+    void retriesRemoteRevocationAfterAccessRevisionPersistenceRecovers() throws Exception {
+        List<Boolean> allowedStates = new ArrayList<>();
+        VoiceAccessProvider accessProvider = (uuid, serverId, room, allowed, revision, operationId) -> {
+            allowedStates.add(allowed);
+            return CompletableFuture.completedFuture(null);
+        };
+        VoicePlayerManager manager = new VoicePlayerManager(plugin,
+                (uuid, username, serverId, room, forceMuted) -> CompletableFuture.completedFuture(credentials()),
+                accessProvider);
+        Player player = server.addPlayer();
+
+        manager.onPluginMessageReceived(VoiceMessageCodec.CHANNEL, player,
+                VoiceMessageCodec.encode("enable", new JsonObject()));
+        server.getScheduler().performOneTick();
+        server.getScheduler().performOneTick();
+        assertEquals(List.of(true), allowedStates);
+
+        player.addAttachment(plugin).setPermission("mcraftvoice.use", false);
+        Path configFile = plugin.getDataFolder().toPath().resolve("config.yml");
+        Files.deleteIfExists(configFile);
+        Files.createDirectory(configFile);
+
+        manager.onPlayerQuit(new PlayerQuitEvent(player, "quit"));
+        assertEquals(List.of(true), allowedStates,
+                "The plugin must not dispatch a revocation whose revision could not be persisted.");
+
+        Files.delete(configFile);
+        for (int tick = 0; tick < 110; tick++) {
+            server.getScheduler().performOneTick();
+        }
+        server.getScheduler().performOneTick();
+
+        assertEquals(List.of(true, false), allowedStates,
+                "A failed durable revision allocation must be retried after storage recovers.");
+        YamlConfiguration persisted = YamlConfiguration.loadConfiguration(
+                new File(plugin.getDataFolder(), "config.yml"));
+        assertEquals(2L, persisted.getLong("voice-chat.access-control.revisions." + player.getUniqueId()));
+    }
 
     @Test
     void newerPermissionGrantSupersedesAnInFlightRemoteDenial() throws Exception {
