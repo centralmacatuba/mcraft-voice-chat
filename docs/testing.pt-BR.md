@@ -62,6 +62,19 @@ Esta lista descreve testes que exigem um servidor Paper real, uma versão compat
 - Com mais de 128 jogadores próximos elegíveis, confirme que o plugin envia um subconjunto determinístico limitado e nunca ultrapassa o limite de string signed-i16 do protocolo.
 - Confirme que uma falha ao codificar/enviar proximidade é tentada novamente no próximo ciclo, em vez de ser armazenada como enviada.
 
+## Sincronização do controle de acesso
+
+Estes testes exigem o endpoint de controle de acesso descrito no contrato do backend:
+
+- Configure o endpoint de controle de acesso e confirme que o comando de status informa a revogação remota de participantes como configurada.
+- Ative o voice chat para um jogador autorizado; confirme que o plugin envia `allowed=true` e não solicita um token antes de o backend confirmar a atualização da origem de permissão.
+- Remova `mcraftvoice.use` de um jogador ativo; confirme que a sessão/lista de proximidade local é invalidada na próxima verificação de permissão (padrão de 20 ticks) e, em seguida, que o backend recebe uma operação `allowed=false` com revisão maior e desconecta o participante LiveKit.
+- Revogue a permissão enquanto a concessão de acesso e a solicitação de token estiverem pendentes. Atrase a resposta da concessão antiga; confirme que o plugin nunca envia um token após a perda local da permissão e que o fencing/revisão do backend mantém a negação mais recente efetiva.
+- Restaure `mcraftvoice.use`; confirme que o plugin sincroniza `allowed=true` antes de solicitar um novo token e que negações independentes de moderação/administração continuam efetivas.
+- Faça o endpoint de controle de acesso retornar não-2xx ou expirar; confirme que nenhum novo token é solicitado após uma falha ao sincronizar a concessão. Em caso de falha de revogação, confirme que o estado local permanece invalidado, um aviso é registrado sem segredos e a tentativa do backend ocorre novamente após o período de espera configurado.
+- Teste a corrida entre emissão de token e revogação no LiveKit Cloud e self-hosted; confirme que o backend impede que um token/participante criado por uma solicitação antiga em andamento restaure o acesso.
+- Deixe o endpoint sem configuração e confirme que o status informa claramente que somente a limpeza local está disponível, sem alegar revogação remota.
+
 ## Moderação
 
 - Configure o endpoint e confirme que `/mcraftvoice status` informa que ele está configurado.
