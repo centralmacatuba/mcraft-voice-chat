@@ -136,3 +136,25 @@ tasks.jar {
         into("META-INF")
     }
 }
+
+
+// Resolve every configuration included in the security scan while generating
+// dependency-verification metadata. The help task alone only resolves buildscript
+// plugin dependencies and misses project compile/runtime POMs and artifacts.
+if (gradle.startParameter.projectProperties.containsKey("dependencyAudit")) {
+    tasks.register("resolveAuditConfigurations") {
+        group = "verification"
+        description = "Resolves all project configurations scanned by OWASP Dependency-Check."
+        doLast {
+            listOf(
+                "compileClasspath",
+                "runtimeClasspath",
+                "testCompileClasspath",
+                "testRuntimeClasspath",
+            ).forEach { configurationName ->
+                val resolvedFiles = configurations.getByName(configurationName).resolve()
+                logger.lifecycle("Resolved $configurationName: ${resolvedFiles.size} files")
+            }
+        }
+    }
+}
