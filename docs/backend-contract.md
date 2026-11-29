@@ -70,7 +70,7 @@ Body:
 
 The plugin also sends `Idempotency-Key: <operationId>`. The revision is allocated monotonically and persisted locally before dispatch. A skipped revision is harmless; a revision must never be reused for a different operation.
 
-Return a 2xx status only after the mute policy is durably stored and the LiveKit operation is accepted. Return `409 Conflict` for a stale revision (or an operation-ID/revision reuse with a different payload); other non-2xx responses indicate that the mutation was not confirmed. The plugin leaves its local mute mirror unchanged on every non-2xx response.
+Return a 2xx status **only after effective enforcement is confirmed**: the mute policy is durably stored, the LiveKit permission reflects the requested revision (or a newer accepted revision), and all older in-flight effects have completed and been reconciled so none can later overwrite that state. Persisting an outbox event or merely accepting/scheduling a LiveKit request is not enough for 2xx. If the backend cannot confirm effective enforcement, return a non-2xx response; the plugin treats every 2xx as completed enforcement and updates its local mirror, while it leaves the mirror unchanged on every non-2xx response. Return `409 Conflict` for a stale revision (or an operation-ID/revision reuse with a different payload).
 
 The backend must first look up an existing `operationId` in its idempotency record and return its stored result for an identical payload. Only a previously unseen operation proceeds to the revision comparison. It must implement an atomic compare-and-set per `(authenticatedServerId, room, playerUuid)`:
 1. validate that the authenticated server may manage the supplied server ID and room;
