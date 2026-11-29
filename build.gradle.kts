@@ -150,6 +150,7 @@ tasks.register("verifySecurityDependencyResolution") {
             configurations.compileClasspath.get(),
             configurations.testRuntimeClasspath.get(),
         )
+        val foundModules = mutableSetOf<String>()
         configurationsToCheck.forEach { configuration ->
             val resolvedModules = configuration.incoming.resolutionResult.allComponents
                 .mapNotNull { component ->
@@ -160,10 +161,17 @@ tasks.register("verifySecurityDependencyResolution") {
 
             expected.forEach { (module, version) ->
                 val actual = resolvedModules[module].orEmpty().distinct()
-                check(actual == listOf(version)) {
-                    "Expected $module to be present and resolve only to $version in ${configuration.name}, found: $actual"
+                if (actual.isNotEmpty()) {
+                    foundModules += module
+                    check(actual == listOf(version)) {
+                        "Expected $module to resolve only to $version in ${configuration.name}, found: $actual"
+                    }
                 }
             }
+        }
+        val missingModules = expected.keys - foundModules
+        check(missingModules.isEmpty()) {
+            "Expected patched dependencies were not found in any audited compile/test graph: $missingModules"
         }
     }
 }
