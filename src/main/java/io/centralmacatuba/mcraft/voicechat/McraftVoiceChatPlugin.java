@@ -79,7 +79,9 @@ public class McraftVoiceChatPlugin extends JavaPlugin {
                 accessProvider = new HttpVoiceAccessProvider(
                         URI.create(accessEndpoint), backendToken, Duration.ofSeconds(timeoutSeconds));
             } catch (IllegalArgumentException exception) {
-                getLogger().severe("Remote voice access control is unavailable; verify the HTTPS endpoint and timeout settings.");
+                getLogger().severe("Invalid remote voice access-control configuration; verify the HTTPS endpoint and timeout settings.");
+                getServer().getPluginManager().disablePlugin(this);
+                return;
             }
         } else {
             getLogger().warning("Remote voice participant revocation is unavailable until voice-chat.access-control.endpoint is configured.");
