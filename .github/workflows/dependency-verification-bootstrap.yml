@@ -44,46 +44,61 @@ jobs:
         run: ./gradlew --no-daemon --stacktrace --write-verification-metadata sha256 -PdependencyAudit resolveAuditConfigurations help
 
       # Cross-check the final POM against Maven Central's published SHA-256 sidecar.
-      - name: Verify and add JetBrains annotations POM checksum
+      - name: Verify and add Maven Central POM checksums missing from Gradle metadata
         if: steps.generate.outcome == 'success'
         run: |
           set -euo pipefail
-          base='https://repo.maven.apache.org/maven2/org/jetbrains/annotations/26.0.2-1'
-          curl --fail --silent --show-error --location "$base/annotations-26.0.2-1.pom" -o "${RUNNER_TEMP}/annotations-26.0.2-1.pom"
-          curl --fail --silent --show-error --location "$base/annotations-26.0.2-1.pom.sha256" -o "${RUNNER_TEMP}/annotations-26.0.2-1.pom.sha256"
-          expected="$(awk '{print $1}' "${RUNNER_TEMP}/annotations-26.0.2-1.pom.sha256")"
-          actual="$(sha256sum "${RUNNER_TEMP}/annotations-26.0.2-1.pom" | awk '{print $1}')"
-          test -n "$expected" && test "$actual" = "$expected"
-          python3 - "$actual" <<'PY'
+          verified='${RUNNER_TEMP}/verified-poms.tsv'
+          : > "$verified"
+          while IFS='|' read -r group artifact version; do
+            group_path="${group//.//}"
+            filename="${artifact}-${version}.pom"
+            base="https://repo.maven.apache.org/maven2/${group_path}/${artifact}/${version}"
+            curl --fail --silent --show-error --location "$base/$filename" -o "${RUNNER_TEMP}/$filename"
+            curl --fail --silent --show-error --location "$base/$filename.sha256" -o "${RUNNER_TEMP}/$filename.sha256"
+            expected="$(awk '{print $1}' "${RUNNER_TEMP}/$filename.sha256")"
+            actual="$(sha256sum "${RUNNER_TEMP}/$filename" | awk '{print $1}')"
+            test -n "$expected" && test "$actual" = "$expected"
+            printf '%s|%s|%s|%s\n' "$group" "$artifact" "$version" "$actual" >> "$verified"
+            echo "Verified ${group}:${artifact}:${version} POM against Maven Central SHA-256 sidecar."
+          done <<'POMS'
+          org.jetbrains|annotations|26.0.2-1
+          org.junit.jupiter|junit-jupiter-params|5.12.2
+          org.junit.jupiter|junit-jupiter-api|5.12.2
+          org.junit.platform|junit-platform-commons|1.12.2
+          org.junit.jupiter|junit-jupiter|5.12.2
+          POMS
+          python3 - "$verified" <<'PY'
           import re
           import sys
           from pathlib import Path
           path = Path('gradle/verification-metadata.xml')
           content = path.read_text(encoding='utf-8')
-          component = '<component group="org.jetbrains" name="annotations" version="26.0.2-1">'
-          start = content.find(component)
-          if start < 0:
-              raise SystemExit('Expected JetBrains annotations component was not found')
-          end = content.find('</component>', start)
-          if end < 0:
-              raise SystemExit('Malformed JetBrains annotations component')
-          block = content[start:end]
-          artifact_name = 'annotations-26.0.2-1.pom'
-          entry = re.search(r'<artifact name="' + re.escape(artifact_name) + r'">.*?</artifact>', block, re.S)
-          checksum = sys.argv[1]
-          if entry:
-              existing = re.search(r'<sha256 value="([0-9a-f]{64})"', entry.group(0))
-              if not existing or existing.group(1) != checksum:
-                  raise SystemExit('Existing JetBrains POM checksum conflicts with Maven Central published checksum')
-          else:
-              addition = (
-                  '         <artifact name="' + artifact_name + '">\\n'
-                  '            <sha256 value="' + checksum + '" origin="Maven Central published .sha256, cross-checked against downloaded POM"/>\\n'
-                  '         </artifact>\\n'
-              )
-              content = content[:end] + addition + content[end:]
-              path.write_text(content, encoding='utf-8')
-          print('JetBrains annotations POM SHA-256 independently matched Maven Central sidecar.')
+          for line in Path(sys.argv[1]).read_text(encoding='utf-8').splitlines():
+              group, artifact, version, checksum = line.split('|')
+              component = f'<component group="{group}" name="{artifact}" version="{version}">'
+              start = content.find(component)
+              if start < 0:
+                  raise SystemExit(f'Expected component not found: {group}:{artifact}:{version}')
+              end = content.find('</component>', start)
+              if end < 0:
+                  raise SystemExit(f'Malformed component: {group}:{artifact}:{version}')
+              block = content[start:end]
+              artifact_name = f'{artifact}-{version}.pom'
+              existing = re.search(r'<artifact name="' + re.escape(artifact_name) + r'">.*?</artifact>', block, re.S)
+              if existing:
+                  match = re.search(r'<sha256 value="([0-9a-f]{64})"', existing.group(0))
+                  if not match or match.group(1) != checksum:
+                      raise SystemExit(f'Existing POM checksum conflicts with Maven Central: {artifact_name}')
+              else:
+                  addition = (
+                      f'         <artifact name="{artifact_name}">\\n'
+                      f'            <sha256 value="{checksum}" origin="Maven Central published .sha256, cross-checked against downloaded POM"/>\\n'
+                      '         </artifact>\\n'
+                  )
+                  content = content[:end] + addition + content[end:]
+          path.write_text(content, encoding='utf-8')
+          print('All requested Maven Central POM sidecars matched their downloaded POM files.')
           PY
       - name: Retain checksum candidate metadata
         if: always()
