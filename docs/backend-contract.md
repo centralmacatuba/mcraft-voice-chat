@@ -69,7 +69,7 @@ Body:
 }
 ```
 
-The plugin also sends `Idempotency-Key: <operationId>`. The `paper-permission` source represents only the Paper `mcraftvoice.use` permission. The backend must keep it separate from moderation, account, and administrative policies: `allowed=true` clears only this source's denial and must never override another active deny.
+The plugin also sends `Idempotency-Key: <operationId>`. The `paper-permission` source represents the player's current eligibility to use voice chat: the player is online on this Paper server and has `mcraftvoice.use`. The plugin sends `allowed=false` both when that permission is revoked and when the player quits, and sends `allowed=true` before provisioning a token after a permitted player enables voice chat. The backend must keep this source separate from moderation, account, and administrative policies: `allowed=true` clears only this source's denial and must never override another active deny.
 
 The backend must authenticate the Paper server and apply an atomic, monotonic revision check scoped by `(authenticatedServerId, room, playerUuid, source)`. Look up an existing operation ID before stale-revision rejection; identical replays are idempotent, while reuse with a different payload is rejected. Persist the permission-source state and accepted revision durably before returning success. A stale revision must not overwrite a newer permission state.
 
