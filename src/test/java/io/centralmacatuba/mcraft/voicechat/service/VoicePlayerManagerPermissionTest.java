@@ -3,9 +3,7 @@ package io.centralmacatuba.mcraft.voicechat.service;
 import com.google.gson.JsonObject;
 import io.centralmacatuba.mcraft.voicechat.McraftVoiceChatPlugin;
 import io.centralmacatuba.mcraft.voicechat.protocol.VoiceMessageCodec;
-import net.kyori.adventure.text.Component;
 import org.bukkit.entity.Player;
-import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -248,7 +246,7 @@ class VoicePlayerManagerPermissionTest {
         server.getScheduler().performOneTick();
         assertEquals(1, manager.getActivePlayers().size());
 
-        manager.onPlayerQuit(new PlayerQuitEvent(player, Component.text("quit")));
+        manager.onPlayerQuit(player);
 
         assertTrue(manager.getActivePlayers().isEmpty());
         assertEquals(List.of(true, false), allowedStates);
@@ -279,7 +277,7 @@ class VoicePlayerManagerPermissionTest {
         Files.deleteIfExists(configFile);
         Files.createDirectory(configFile);
 
-        manager.onPlayerQuit(new PlayerQuitEvent(player, Component.text("quit")));
+        manager.onPlayerQuit(player);
         assertEquals(List.of(true), allowedStates,
                 "The plugin must not dispatch a revocation whose revision could not be persisted.");
 
