@@ -77,6 +77,17 @@ class HttpVoiceModerationProviderTest {
     }
 
     @Test
+    void cancelsUnusedResponseBodyAndCompletesFromHeaders() {
+        StubHttpClient client = new StubHttpClient(200, null, true);
+        HttpVoiceModerationProvider provider = new HttpVoiceModerationProvider(
+                URI.create("https://backend.example/moderation"), "secret", Duration.ofSeconds(2), client);
+
+        assertDoesNotThrow(() -> provider.setMuted(
+                UUID.randomUUID(), "server", "room", true, 1L, UUID.randomUUID()).join());
+        assertTrue(client.bodyCancelled(), "The unused body must be cancelled as soon as headers arrive.");
+    }
+
+    @Test
     void propagatesConnectionFailuresAndTimeouts() {
         for (Throwable failure : new Throwable[]{new java.io.IOException("offline"),
                 new HttpTimeoutException("timed out")}) {

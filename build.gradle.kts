@@ -224,6 +224,25 @@ tasks.jar {
 }
 
 
+// Resolve the exact GitHub Dependency Graph plugin version used by the pinned
+// gradle/actions dependency-submission action. This makes its init-script classpath
+// verifiable by the same strict SHA-256 metadata as the project's dependencies.
+if (gradle.startParameter.projectProperties.containsKey("dependencyGraphAudit")) {
+    val dependencyGraphPluginClasspath = configurations.create("dependencyGraphPluginClasspath")
+    dependencies.add(
+        dependencyGraphPluginClasspath.name,
+        "org.gradle:github-dependency-graph-gradle-plugin:1.5.1",
+    )
+    tasks.register("resolveDependencyGraphPlugin") {
+        group = "verification"
+        description = "Resolves the pinned GitHub Dependency Graph plugin and its transitive artifacts."
+        doLast {
+            val resolvedFiles = dependencyGraphPluginClasspath.resolve()
+            logger.lifecycle("Resolved GitHub Dependency Graph plugin classpath: ${resolvedFiles.size} files")
+        }
+    }
+}
+
 // Resolve every configuration included in the security scan while generating
 // dependency-verification metadata. The help task alone only resolves buildscript
 // plugin dependencies and misses project compile/runtime POMs and artifacts.

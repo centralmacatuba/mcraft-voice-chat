@@ -197,10 +197,21 @@ public final class VoicePlayerManager implements PluginMessageListener, Listener
         // Permission may have been revoked while the asynchronous token request was pending.
         // Re-check on the server thread immediately before activating the session or sending its token.
         if (!onlinePlayer.hasPermission("mcraftvoice.use")) return;
+        final byte[] configPacket;
+        try {
+            // Validate the complete serialized message before marking this player active.
+            // A valid HTTP/JWT response can still exceed the protocol's signed-i16 JSON limit.
+            configPacket = VoiceMessageCodec.encode("config", createClientConfig(onlinePlayer, credentials));
+        } catch (IOException exception) {
+            failedRequestCooldowns.put(playerId, System.currentTimeMillis() + FAILURE_COOLDOWN_MILLIS);
+            plugin.getLogger().log(Level.WARNING,
+                    "Voice session config exceeds the client protocol limits for " + playerName, exception);
+            return;
+        }
         failedRequestCooldowns.remove(playerId);
         activePlayers.put(playerId, onlinePlayer);
         lastNearbyPayloads.remove(playerId);
-        send(onlinePlayer, "config", createClientConfig(onlinePlayer, credentials));
+        sendEncoded(onlinePlayer, configPacket);
     }
 
     private JsonObject createClientConfig(Player player, VoiceCredentials credentials) {

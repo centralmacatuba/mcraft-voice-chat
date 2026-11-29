@@ -39,6 +39,21 @@ public final class HttpVoiceModerationProvider implements VoiceModerationProvide
         this.client = Objects.requireNonNull(client, "client");
     }
 
+    private static HttpResponse.BodyHandler<Void> cancelUnusedResponseBody() {
+        return responseInfo -> new HttpResponse.BodySubscriber<>() {
+            private final java.util.concurrent.CompletionStage<Void> body =
+                    CompletableFuture.completedFuture(null);
+
+            @Override public java.util.concurrent.CompletionStage<Void> getBody() { return body; }
+            @Override public void onSubscribe(java.util.concurrent.Flow.Subscription subscription) {
+                subscription.cancel();
+            }
+            @Override public void onNext(java.util.List<java.nio.ByteBuffer> items) {}
+            @Override public void onError(Throwable throwable) {}
+            @Override public void onComplete() {}
+        };
+    }
+
     private static HttpClient createHttpClient(Duration timeout) {
         HttpClient.Builder builder = HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NEVER);
         if (timeout != null && !timeout.isZero() && !timeout.isNegative()) builder.connectTimeout(timeout);
@@ -65,7 +80,7 @@ public final class HttpVoiceModerationProvider implements VoiceModerationProvide
                 .header("Cache-Control", "no-store")
                 .header("Idempotency-Key", operationId.toString())
                 .POST(HttpRequest.BodyPublishers.ofString(body.toString())).build();
-        return client.sendAsync(request, HttpResponse.BodyHandlers.discarding()).thenApply(response -> {
+        return client.sendAsync(request, cancelUnusedResponseBody()).thenApply(response -> {
             if (response.statusCode() < 200 || response.statusCode() >= 300) {
                 throw new CompletionException(new IllegalStateException(
                         "Voice moderation backend returned HTTP " + response.statusCode()));

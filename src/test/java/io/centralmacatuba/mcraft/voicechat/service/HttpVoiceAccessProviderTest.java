@@ -77,6 +77,17 @@ class HttpVoiceAccessProviderTest {
     }
 
     @Test
+    void cancelsUnusedResponseBodyAndCompletesFromHeaders() {
+        StubHttpClient client = new StubHttpClient(503, null, true);
+        HttpVoiceAccessProvider provider = new HttpVoiceAccessProvider(
+                URI.create("https://backend.example/access"), "secret", Duration.ofSeconds(2), client);
+
+        assertThrows(CompletionException.class, () -> provider.setPermissionAllowed(
+                UUID.randomUUID(), "server", "room", false, 1L, UUID.randomUUID()).join());
+        assertTrue(client.bodyCancelled(), "The unused body must be cancelled as soon as headers arrive.");
+    }
+
+    @Test
     void propagatesConnectionFailuresAndTimeouts() {
         for (Throwable failure : new Throwable[]{new java.io.IOException("offline"),
                 new HttpTimeoutException("timed out")}) {

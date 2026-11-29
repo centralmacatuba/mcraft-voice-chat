@@ -359,6 +359,22 @@ class VoicePlayerManagerPermissionTest {
         assertEquals(2L, persisted.getLong("voice-chat.access-control.revisions." + playerId));
     }
 
+    @Test
+    void rejectsOversizedConfigBeforeActivatingVoiceSession() throws Exception {
+        Player player = server.addPlayer();
+        VoicePlayerManager manager = new VoicePlayerManager(plugin,
+                (uuid, username, serverId, room, forceMuted) ->
+                        CompletableFuture.completedFuture(new VoiceCredentials(
+                                "wss://livekit.example.net", "minecraft-survival", "x".repeat(33_000))));
+
+        manager.onPluginMessageReceived(VoiceMessageCodec.CHANNEL, player,
+                VoiceMessageCodec.encode("enable", new JsonObject()));
+        server.getScheduler().performOneTick();
+
+        assertTrue(manager.getActivePlayers().isEmpty(),
+                "A config that cannot fit the protocol frame must never create an active session.");
+    }
+
     private static VoiceCredentials credentials() {
         return new VoiceCredentials("wss://livekit.example.net", "minecraft-survival", "test.jwt.signature");
     }

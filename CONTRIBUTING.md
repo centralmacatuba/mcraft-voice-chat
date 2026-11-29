@@ -29,7 +29,13 @@ Gradle dependency verification is enabled through `gradle/verification-metadata.
 ./gradlew --write-verification-metadata sha256 clean test build
 ```
 
-Commit the updated verification metadata together with the dependency change. Do not disable verification to make an unknown dependency pass.
+The dependency vulnerability audit and GitHub Dependency Graph submission use additional, opt-in Gradle classpaths. When updating the audit scanner or the pinned GitHub Dependency Graph plugin, regenerate the complete verification metadata using the same configurations resolved by the bootstrap workflow:
+
+```bash
+./gradlew --write-verification-metadata sha256 -PdependencyAudit -PdependencyGraphAudit resolveAuditConfigurations resolveDependencyGraphPlugin help
+```
+
+Review the generated checksums before committing them. The bootstrap workflow independently validates newly generated Maven artifact checksums against Maven Central and Google's Maven Central mirror. Do not disable verification to make an unknown dependency pass.
 
 ## Commit messages and releases
 
