@@ -43,6 +43,8 @@ This checklist describes tests that require a real Paper server, a compatible Mi
 - Moving across the range boundary updates the list.
 - Leaving the server removes the player from subsequent proximity lists.
 - Unchanged proximity data is not repeatedly transmitted.
+- With more than 128 eligible nearby players, confirm the plugin sends a bounded deterministic subset and never exceeds the signed-i16 protocol string limit.
+- Verify that a failed proximity encoding/send is retried on a later tick rather than being cached as successfully delivered.
 
 ## Moderation
 
@@ -53,6 +55,8 @@ This checklist describes tests that require a real Paper server, a compatible Mi
 - Unmute and verify that the backend restores the intended publishing permission.
 - Mute an offline player whose identity is cached by Paper (the player must have joined at least once); restart Paper and verify that the persisted policy is applied when the player reconnects.
 - Submit mute then unmute (and unmute then mute) rapidly for the same UUID; verify each request carries a larger persisted revision and a unique operation ID. Simulate a timeout while the older request is still processing; the backend must atomically reject stale revisions, even when an older request arrives after a newer one. The local queue only serializes local dispatch.
+- Delay an older LiveKit permission update until after a newer revision has been accepted and applied; when the old API call finally completes, verify the backend re-reads the latest desired state and reconciles LiveKit so the older effect cannot become the final state.
+- Verify the backend does not acknowledge completed enforcement while a stale in-flight LiveKit operation can still overwrite the latest state.
 - Submit moderation requests for two different UUIDs; verify they are not unnecessarily serialized with each other.
 - Change mute state while token issuance is pending; verify that the plugin discards credentials with stale publish permissions and requests a fresh token.
 - Make the moderation endpoint return non-2xx or time out; verify that the plugin does not change its local mute state or report success.
