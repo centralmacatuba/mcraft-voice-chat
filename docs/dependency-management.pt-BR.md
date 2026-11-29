@@ -13,6 +13,8 @@ Por isso, não substitua a dependência 1.21.11 por uma coordenada de release pr
 - Nunca use `--write-verification-metadata` como reparo automático na CI nem desative a verificação para contornar uma divergência.
 - Builds de release devem partir do commit exato do código-fonte e passar pela mesma verificação.
 
+Esse processo falha de forma segura, mas **não** torna um SNAPSHOT mutável reproduzível. Se o Paper republicar a versão 1.21.11 depois da criação de uma tag, reconstruir essa tag antiga poderá falhar na verificação de checksum; não regenere silenciosamente os checksums de uma tag existente. Compile e valide o artefato de release antes de criar a tag, preserve o artefato e trate qualquer alteração do SNAPSHOT após a tag como uma limitação de reprodutibilidade.
+
 Reavalie esta decisão somente quando o projeto elevar intencionalmente a versão mínima de servidor para Paper 26.1 ou posterior e adotar a versão correspondente do Java. Nesse momento, fixe uma coordenada imutável `{VERSION}.build.{BUILD}-stable`, em vez de usar uma versão dinâmica.
 
 ## Dependências transitivas
