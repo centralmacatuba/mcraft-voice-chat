@@ -88,6 +88,9 @@ voice-chat:
     room: "minecraft-survival"
     hearing-range: 32.0
     moderated: true
+  access-control:
+    endpoint: "https://backend.example/voice/access"
+    permission-check-interval-ticks: 20
   moderation:
     endpoint: "https://backend.example/voice/moderation"
     muted-players: []
@@ -95,13 +98,15 @@ voice-chat:
     update-interval-ticks: 10
 ```
 
-Os dois endpoints do backend devem usar HTTPS. A URL LiveKit retornada aos clientes deve usar `wss://`. URLs `ws://` são rejeitadas por padrão; só podem ser habilitadas pela configuração explícita `voice-chat.token-provider.allow-insecure-loopback: true`, e apenas para hosts loopback durante testes locais. Mantenha essa opção como `false` em produção.
+Todos os endpoints configurados do backend devem usar HTTPS. A URL LiveKit retornada aos clientes deve usar `wss://`. URLs `ws://` são rejeitadas por padrão; só podem ser habilitadas pela configuração explícita `voice-chat.token-provider.allow-insecure-loopback: true`, e apenas para hosts loopback durante testes locais. Mantenha essa opção como `false` em produção.
+
+O endpoint opcional de controle de acesso deve implementar o contrato versionado e específico por origem em `docs/backend-contract.pt-BR.md`. Quando configurado, o plugin sincroniza `mcraftvoice.use` antes de solicitar um token e envia uma negação durável quando a permissão é revogada. O backend deve serializar alterações de admissão com a emissão de tokens e não pode permitir que essa origem de permissão sobrescreva negações independentes de moderação/administração. As permissões são verificadas independentemente das atualizações de proximidade; o padrão é 20 ticks (1 segundo), limitado a 1..200 ticks. Sem esse endpoint, somente o estado local/pendente é invalidado e a desconexão remota do participante não é garantida.
 
 Se o endpoint de moderação não estiver configurado, os comandos de moderação permanecem indisponíveis. Isso é intencional: uma indicação de mute enviada ao cliente não é uma fronteira de segurança.
 
 ## Comandos e permissões
 
-- `/mcraftvoice status` — sessões ativas e estado do backend de moderação.
+- `/mcraftvoice status` — sessões ativas, backend de moderação e configuração da revogação remota de participantes.
 - `/mcraftvoice mute <jogador>` — persiste e aplica o mute pelo backend.
 - `/mcraftvoice unmute <jogador>` — remove a política de mute no backend.
 - Apelido: `/mcvoice`.
@@ -110,7 +115,7 @@ A moderação offline resolve jogadores pelo cache de identidades offline do Pap
 
 Permissões: `mcraftvoice.use` (padrão: todos) e `mcraftvoice.moderate` (padrão: operadores).
 
-A revogação de `mcraftvoice.use` faz o plugin invalidar o estado local de sessão ativa/pendente na próxima atualização de proximidade. O protocolo atual de mensagens não possui uma ação `disable` do servidor para o cliente; portanto, essa limpeza local **não** desconecta à força um participante já conectado ao LiveKit. A revogação remota imediata exige uma operação de desconexão/controle de admissão no backend, ainda não implementada por este plugin.
+A revogação de `mcraftvoice.use` faz o plugin invalidar o estado local de sessão ativa/pendente na próxima verificação de permissão e, quando o endpoint de controle de acesso está configurado, enviar uma negação remota versionada de admissão. O protocolo atual de mensagens não possui uma ação `disable` do servidor para o cliente. A desconexão remota e o bloqueio de renovação/reconexão dependem, portanto, de o backend implementar o contrato documentado; sem esse endpoint, somente a limpeza local é garantida.
 
 ## Build e releases
 
