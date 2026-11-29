@@ -2,6 +2,10 @@ name: Dependency Verification Bootstrap
 
 on:
   workflow_dispatch:
+  # Temporary one-branch trigger to generate reviewed checksum candidates for PR #10.
+  push:
+    branches:
+      - feat/dependency-vulnerability-audit
 
 permissions:
   contents: read
@@ -63,6 +67,9 @@ jobs:
           org.junit.jupiter|junit-jupiter-api|5.12.2
           org.junit.platform|junit-platform-commons|1.12.2
           org.junit.jupiter|junit-jupiter|5.12.2
+          org.codehaus.plexus|plexus-utils|3.6.1
+          org.apache.commons|commons-lang3|3.18.0
+          org.apache.logging.log4j|log4j-api|2.25.5
           POMS
           python3 - "$verified" <<'PY'
           import re
@@ -151,7 +158,7 @@ jobs:
           if new.findall('.//g:sha1', ns) or new.findall('.//g:sha512', ns):
               raise SystemExit('Unexpected non-SHA-256 checksum entries')
           if not any(c.get('group') == 'org.owasp' and c.get('name') == 'dependency-check-gradle' and c.get('version') == '12.2.2' for c in new.findall('.//g:component', ns)):
-              raise SystemExit('OWASP Dependency-Check Gradle plugin 13.0.0 is missing from generated metadata')
+              raise SystemExit('OWASP Dependency-Check Gradle plugin 12.2.2 is missing from generated metadata')
           print(f'Validated: {len(old_entries)} existing SHA-256 entries unchanged; {added} new entries; {len(new_entries)} total.')
           PY
 
