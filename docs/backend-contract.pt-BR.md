@@ -77,7 +77,7 @@ Antes da comparação de revisão, o backend deve procurar o `operationId` no re
 2. persistir a política junto da maior revisão aceita e do ID da operação;
 3. aceitar somente revisão estritamente maior que a armazenada e gravar revisão, ID da operação e estado de mute desejado atomicamente;
 4. rejeitar revisões menores sem alterar política ou permissões LiveKit, mesmo se a requisição chegar depois de uma revisão mais nova;
-5. se o mesmo ID/revisão forem recebidos novamente com payload idêntico, retornar o resultado original sem executar outra mutação lógica; rejeitar reutilização com payload diferente;
+5. se o mesmo ID/revisão forem recebidos novamente com payload idêntico, retornar o resultado original da operação sem executar outra mutação lógica; porém, não retorne 2xx até que a revisão/estado aceitos mais recentes estejam efetivamente reconciliados no LiveKit. Rejeite reutilização com payload diferente;
 6. atualizar participantes conectados para `canPublish=false` quando silenciados e restaurar a permissão pretendida quando liberados;
 7. aplicar a política persistida a tokens futuros, inclusive após reconexões.
 
