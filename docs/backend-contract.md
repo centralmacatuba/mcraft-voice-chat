@@ -49,6 +49,40 @@ LiveKit refreshes access tokens for connected clients, so an active client may h
 
 The plugin decodes and validates claims but does not cryptographically verify the JWT signature. Signing and signature trust remain the responsibility of the trusted backend and LiveKit.
 
+## Access-control endpoint
+
+**Request:** `POST <voice-chat.access-control.endpoint>`
+
+Use the same server authentication and content headers as the token endpoint.
+
+Body:
+
+```json
+{
+  "playerUuid": "00000000-0000-0000-0000-000000000000",
+  "serverId": "mcraft",
+  "room": "minecraft-survival",
+  "source": "paper-permission",
+  "allowed": false,
+  "revision": 7,
+  "operationId": "22222222-2222-4222-8222-222222222222"
+}
+```
+
+The plugin also sends `Idempotency-Key: <operationId>`. The `paper-permission` source represents only the Paper `mcraftvoice.use` permission. The backend must keep it separate from moderation, account, and administrative policies: `allowed=true` clears only this source's denial and must never override another active deny.
+
+The backend must authenticate the Paper server and apply an atomic, monotonic revision check scoped by `(authenticatedServerId, room, playerUuid, source)`. Look up an existing operation ID before stale-revision rejection; identical replays are idempotent, while reuse with a different payload is rejected. Persist the permission-source state and accepted revision durably before returning success. A stale revision must not overwrite a newer permission state.
+
+For `allowed=false`, the backend must persist the admission denial, disconnect/revoke the currently connected LiveKit participant, and prevent token issuance and reconnection while this source remains denied. Return 2xx only after the denial is durable and the LiveKit revocation/disconnect has been accepted and reconciled. If the backend cannot confirm this, return non-2xx. For `allowed=true`, return 2xx only after the source-specific allow state is durable; the token endpoint must still evaluate all other policy sources before issuing a token.
+
+**Access changes and token issuance must share one admission-control authority and be serialized or fenced per server/room/player.** If a revocation wins, a token request that starts later must be denied. If token issuance is already in flight when revocation wins, the backend must ensure that its result cannot restore access: revoke/disconnect any resulting participant and reconcile the latest denied state before acknowledging the revocation. This requirement applies to LiveKit Cloud and self-hosted deployments; their token-refresh/reconnect semantics differ, so self-hosted deployments must enforce the persisted admission denial even when an already-issued JWT remains cryptographically valid.
+
+The plugin sends `allowed=true` and waits for its 2xx acknowledgement before requesting a voice token. On permission loss, it invalidates pending local token requests and sends `allowed=false` with a higher durably persisted revision. A late acknowledgement for an older grant is ignored locally, but the backend revision/fencing contract remains the authority for remote ordering.
+
+The plugin polls permission changes independently from proximity updates. `voice-chat.access-control.permission-check-interval-ticks` defaults to 20 ticks and is clamped to 1..200 ticks; the observed revocation delay can therefore be up to this interval plus backend processing time. If the access-control endpoint is not configured, only local/pending plugin state is invalidated and remote participant revocation is **not guaranteed**.
+
+The plugin stores this revision counter in the local Paper configuration. As with moderation, one active writer per `serverId` is assumed; multiple active instances sharing a server ID require a shared revision allocator.
+
 ## Moderation endpoint
 
 **Request:** `POST <voice-chat.moderation.endpoint>`
