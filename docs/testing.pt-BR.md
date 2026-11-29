@@ -37,6 +37,8 @@ Esta lista descreve testes que exigem um servidor Paper real, uma versão compat
 - Cruzar o limite de distância atualiza a lista.
 - Sair do servidor remove o jogador das listas seguintes.
 - Dados de proximidade inalterados não são retransmitidos repetidamente.
+- Com mais de 128 jogadores próximos elegíveis, confirme que o plugin envia um subconjunto determinístico limitado e nunca ultrapassa o limite de string signed-i16 do protocolo.
+- Confirme que uma falha ao codificar/enviar proximidade é tentada novamente no próximo ciclo, em vez de ser armazenada como enviada.
 
 ## Moderação
 
@@ -47,6 +49,8 @@ Esta lista descreve testes que exigem um servidor Paper real, uma versão compat
 - Remova o mute e confirme que o backend restaura a permissão de publicação pretendida.
 - Silencie um jogador offline cuja identidade esteja no cache do Paper (o jogador precisa ter entrado ao menos uma vez); reinicie o Paper e confirme que a política persistida é aplicada quando ele reconectar.
 - Envie mute e depois unmute (e também unmute e depois mute) rapidamente para o mesmo UUID. Confirme que cada requisição contém uma revisão persistida maior e um ID de operação único. Simule timeout enquanto a requisição antiga ainda está em processamento; o backend deve rejeitar revisões obsoletas atomicamente, mesmo se a requisição antiga chegar depois de uma nova. A fila local apenas serializa o envio local.
+- Atrase uma atualização antiga de permissão no LiveKit até depois de uma revisão mais nova ter sido aceita e aplicada; quando a chamada antiga à API finalmente terminar, confirme que o backend relê o estado desejado mais recente e reconcilia o LiveKit para que o efeito antigo não se torne o estado final.
+- Confirme que o backend não confirma aplicação concluída enquanto uma operação LiveKit antiga em andamento ainda puder sobrescrever o estado mais recente.
 - Envie solicitações para dois UUIDs diferentes; confirme que elas não são serializadas desnecessariamente entre si.
 - Altere o estado de mute enquanto a emissão de token estiver pendente; o plugin deve descartar credenciais com permissões antigas e solicitar um novo token.
 - Faça o endpoint retornar status diferente de 2xx ou expirar; o plugin não deve alterar o estado local nem informar sucesso.
