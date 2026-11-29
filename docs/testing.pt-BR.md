@@ -6,6 +6,28 @@ A suíte Gradle inclui testes de integração com MockBukkit. Eles iniciam um se
 
 MockBukkit não é um servidor Paper real e não implementa o Minecraft Web Client, um backend de tokens de produção nem LiveKit/WebRTC. A aprovação desses testes comprova somente o ciclo de vida e o registro de comandos cobertos. Use o plano ponta a ponta abaixo para validar interoperabilidade real.
 
+## Testes automatizados de correção e escala da proximidade
+
+Os testes do índice espacial incluem cenários determinísticos esparsos e densos:
+
+- 10.000 posições amplamente distribuídas verificam que uma consulta esparsa inspeciona apenas a vizinhança relevante da grade, em vez de percorrer toda a população.
+- 10.000 posições aleatórias com semente fixa e 100 consultas verificam que todo jogador dentro do alcance horizontal aparece no conjunto de candidatos, incluindo coordenadas negativas e limites entre células.
+- Um agrupamento denso de 1.000 jogadores verifica que os buckets preservam todos os candidatos para a filtragem exata de distância 3D feita pelo chamador.
+
+Esses testes são regressões determinísticas de correção e redução de candidatos, não benchmarks de tempo de execução. Eles não comprovam um TPS/MSPT específico no Paper nem o desempenho sob carga real de servidor. Agrupamentos densos ainda podem exigir a inspeção de muitos candidatos.
+
+## Perfil de desempenho em servidor real
+
+Quando o fluxo ponta a ponta com backend/cliente estiver disponível, faça o perfil de um servidor Paper real com populações representativas de 10, 50, 100 e 200 jogadores conectados. Para cada população, registre um cenário com jogadores espalhados pelo mundo e outro com um agrupamento denso na mesma área, além de jogadores distribuídos em vários mundos. Use os recursos de perfil/temporização disponíveis no Paper (por exemplo, Spark, quando instalado) e registre:
+
+- Build do Paper, versão do Java, commit do plugin, quantidade de jogadores e duração do teste.
+- TPS e MSPT do servidor antes e durante a carga de proximidade de voz.
+- Uso de CPU e memória e, quando o profiler disponibilizar, duração/frequência da tarefa de proximidade.
+- Quantidade e tamanho codificado das atualizações nearby, incluindo o limite de 128 jogadores.
+- Se movimentação, troca de mundo, entradas e saídas causam atualizações repetidas ou dados desatualizados.
+
+Não trate os testes sintéticos do índice como substitutos desse perfil. Não inclua credenciais de produção nem dados reais de jogadores nas evidências.
+
 # Plano de testes manuais de integração
 
 Esta lista descreve testes que exigem um servidor Paper real, uma versão compatível do Minecraft Web Client, o backend confiável e uma sala LiveKit não produtiva. Testes unitários aprovados não comprovam compatibilidade ponta a ponta.
