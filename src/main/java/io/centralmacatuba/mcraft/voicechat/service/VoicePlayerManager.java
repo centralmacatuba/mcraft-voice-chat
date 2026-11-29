@@ -119,10 +119,14 @@ public final class VoicePlayerManager implements PluginMessageListener, Listener
 
     @EventHandler
     public void onPlayerQuit(PlayerQuitEvent event) {
-        UUID playerId = event.getPlayer().getUniqueId();
+        onPlayerQuit(event.getPlayer());
+    }
+
+    void onPlayerQuit(Player player) {
+        UUID playerId = player.getUniqueId();
         // Voice admission is tied to an online Paper session; prevent stale LiveKit reconnects after quit.
         if (accessProvider != null) {
-            syncPermissionState(event.getPlayer().getUniqueId(), false, null, event.getPlayer().getName(), false);
+            syncPermissionState(playerId, false, null, player.getName(), false);
         }
         disable(playerId);
         failedRequestCooldowns.remove(playerId);
