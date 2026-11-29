@@ -33,71 +33,145 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
 
-      # Resolve the project POMs as explicit artifacts as well as scanner dependencies.
       - name: Generate checksum candidates for the audit toolchain
         id: generate
         continue-on-error: true
         run: ./gradlew --no-daemon --stacktrace --write-verification-metadata sha256 -PdependencyAudit resolveAuditConfigurations help
 
-      # Cross-check the final POM against Maven Central's published SHA-256 sidecar.
-      - name: Verify and add Maven Central POM checksums missing from Gradle metadata
+      # Validate every newly generated artifact against bytes fetched directly from
+      # Maven Central and a separately published checksum sidecar. Prefer SHA-256,
+      # then SHA-512, and use SHA-1 only when Central publishes no stronger sidecar.
+      # The SHA-256 value committed to Gradle is always recomputed from the artifact.
+      - name: Independently validate newly generated artifact checksums
+        id: validate
         if: steps.generate.outcome == 'success'
+        env:
+          ORIGINAL_METADATA: ${{ runner.temp }}/verification-metadata.original.xml
         run: |
           set -euo pipefail
-          verified="${RUNNER_TEMP}/verified-poms.tsv"
-          : > "$verified"
-          while IFS='|' read -r group artifact version; do
-            group_path="${group//.//}"
-            filename="${artifact}-${version}.pom"
-            base="https://repo.maven.apache.org/maven2/${group_path}/${artifact}/${version}"
-            curl --fail --silent --show-error --location "$base/$filename" -o "${RUNNER_TEMP}/$filename"
-            curl --fail --silent --show-error --location "$base/$filename.sha256" -o "${RUNNER_TEMP}/$filename.sha256"
-            expected="$(awk '{print $1}' "${RUNNER_TEMP}/$filename.sha256")"
-            actual="$(sha256sum "${RUNNER_TEMP}/$filename" | awk '{print $1}')"
-            test -n "$expected" && test "$actual" = "$expected"
-            printf '%s|%s|%s|%s\n' "$group" "$artifact" "$version" "$actual" >> "$verified"
-            echo "Verified ${group}:${artifact}:${version} POM against Maven Central SHA-256 sidecar."
-          done <<'POMS'
-          org.jetbrains|annotations|26.0.2-1
-          org.junit.jupiter|junit-jupiter-params|5.12.2
-          org.junit.jupiter|junit-jupiter-api|5.12.2
-          org.junit.platform|junit-platform-commons|1.12.2
-          org.junit.jupiter|junit-jupiter|5.12.2
-          org.codehaus.plexus|plexus-utils|3.6.1
-          org.apache.commons|commons-lang3|3.18.0
-          org.apache.logging.log4j|log4j-api|2.25.5
-          POMS
-          python3 - "$verified" <<'PY'
-          import re
-          import sys
+          python3 - <<'PY'
+          import xml.etree.ElementTree as ET
           from pathlib import Path
-          path = Path('gradle/verification-metadata.xml')
-          content = path.read_text(encoding='utf-8')
-          for line in Path(sys.argv[1]).read_text(encoding='utf-8').splitlines():
-              group, artifact, version, checksum = line.split('|')
-              component = f'<component group="{group}" name="{artifact}" version="{version}">'
-              start = content.find(component)
-              if start < 0:
-                  raise SystemExit(f'Expected component not found: {group}:{artifact}:{version}')
-              end = content.find('</component>', start)
-              if end < 0:
-                  raise SystemExit(f'Malformed component: {group}:{artifact}:{version}')
-              block = content[start:end]
-              artifact_name = f'{artifact}-{version}.pom'
-              existing = re.search(r'<artifact name="' + re.escape(artifact_name) + r'">.*?</artifact>', block, re.S)
-              if existing:
-                  match = re.search(r'<sha256 value="([0-9a-f]{64})"', existing.group(0))
-                  if not match or match.group(1) != checksum:
-                      raise SystemExit(f'Existing POM checksum conflicts with Maven Central: {artifact_name}')
-              else:
-                  addition = (
-                      f'         <artifact name="{artifact_name}">\\n'
-                      f'            <sha256 value="{checksum}" origin="Maven Central published .sha256, cross-checked against downloaded POM"/>\\n'
-                      '         </artifact>\\n'
-                  )
-                  content = content[:end] + addition + content[end:]
-          path.write_text(content, encoding='utf-8')
-          print('All requested Maven Central POM sidecars matched their downloaded POM files.')
+          import os
+
+          ns = {'g': 'https://schema.gradle.org/dependency-verification'}
+          old = ET.parse(os.environ['ORIGINAL_METADATA']).getroot()
+          new = ET.parse('gradle/verification-metadata.xml').getroot()
+
+          def entries(root):
+              result = {}
+              for component in root.findall('.//g:component', ns):
+                  prefix = (component.get('group'), component.get('name'), component.get('version'))
+                  for artifact in component.findall('g:artifact', ns):
+                      checksums = artifact.findall('g:sha256', ns)
+                      if len(checksums) != 1:
+                          raise SystemExit(f'Expected exactly one SHA-256: {prefix} / {artifact.get("name")}')
+                      value = checksums[0].get('value', '')
+                      if len(value) != 64 or any(c not in '0123456789abcdef' for c in value.lower()):
+                          raise SystemExit(f'Invalid SHA-256: {prefix} / {artifact.get("name")}')
+                      key = (*prefix, artifact.get('name'))
+                      if key in result:
+                          raise SystemExit(f'Duplicate artifact entry: {key}')
+                      result[key] = value.lower()
+              return result
+
+          old_entries, new_entries = entries(old), entries(new)
+          changed = [key for key, value in old_entries.items() if new_entries.get(key) != value]
+          if changed:
+              raise SystemExit(f'Generated metadata removed or changed {len(changed)} existing checksums: {changed[:5]}')
+          added = {key: value for key, value in new_entries.items() if key not in old_entries}
+          if not added:
+              raise SystemExit('No new checksum candidates were generated.')
+
+          out = Path(os.environ['RUNNER_TEMP']) / 'new-artifacts.tsv'
+          with out.open('w', encoding='utf-8') as stream:
+              for (group, artifact, version, filename), checksum in sorted(added.items()):
+                  if not all((group, artifact, version, filename)) or any('\t' in x or '\n' in x for x in (group, artifact, version, filename)):
+                      raise SystemExit(f'Unsafe Maven coordinate: {(group, artifact, version, filename)}')
+                  stream.write(f'{group}\t{artifact}\t{version}\t{filename}\t{checksum}\n')
+          print(f'Found {len(added)} new artifact checksums; all {len(old_entries)} existing checksums are unchanged.')
+          PY
+
+          verified=0
+          while IFS=$'\t' read -r group artifact version filename expected_sha256; do
+            group_path="${group//.//}"
+            base="https://repo.maven.apache.org/maven2/${group_path}/${artifact}/${version}"
+            artifact_file="${RUNNER_TEMP}/candidate-artifact"
+            sidecar="${RUNNER_TEMP}/candidate-checksum"
+            curl --fail --silent --show-error --location "$base/$filename" -o "$artifact_file"
+            actual_sha256="$(sha256sum "$artifact_file" | awk '{print $1}')"
+            test "$actual_sha256" = "$expected_sha256" || {
+              echo "::error::Gradle SHA-256 does not match the downloaded Maven Central artifact: ${group}:${artifact}:${version}/${filename}"
+              exit 1
+            }
+
+            checksum_algorithm=""
+            if curl --fail --silent --location "$base/$filename.sha256" -o "$sidecar" 2>/dev/null; then
+              checksum_algorithm="sha256"
+              published="$(awk '{print tolower($1)}' "$sidecar")"
+              actual="$actual_sha256"
+            elif curl --fail --silent --location "$base/$filename.sha512" -o "$sidecar" 2>/dev/null; then
+              checksum_algorithm="sha512"
+              published="$(awk '{print tolower($1)}' "$sidecar")"
+              actual="$(sha512sum "$artifact_file" | awk '{print $1}')"
+            elif curl --fail --silent --location "$base/$filename.sha1" -o "$sidecar" 2>/dev/null; then
+              checksum_algorithm="sha1"
+              published="$(awk '{print tolower($1)}' "$sidecar")"
+              actual="$(sha1sum "$artifact_file" | awk '{print $1}')"
+            else
+              echo "::error::Maven Central publishes no SHA-256, SHA-512 or SHA-1 sidecar for $filename; manual provenance review is required."
+              exit 1
+            fi
+
+            test -n "$published" && test "$actual" = "$published" || {
+              echo "::error::Published $checksum_algorithm sidecar mismatch: ${group}:${artifact}:${version}/${filename}"
+              exit 1
+            }
+            verified=$((verified + 1))
+            echo "Independently validated ${group}:${artifact}:${version}/${filename} using published $checksum_algorithm."
+          done < "${RUNNER_TEMP}/new-artifacts.tsv"
+          echo "Independently validated $verified newly generated artifact checksums."
+
+      - name: Validate metadata policy and preserve the trusted baseline
+        if: steps.generate.outcome == 'success' && steps.validate.outcome == 'success'
+        env:
+          ORIGINAL_METADATA: ${{ runner.temp }}/verification-metadata.original.xml
+        run: |
+          python3 - <<'PY'
+          import os
+          import xml.etree.ElementTree as ET
+          ns = {'g': 'https://schema.gradle.org/dependency-verification'}
+          old = ET.parse(os.environ['ORIGINAL_METADATA']).getroot()
+          new = ET.parse('gradle/verification-metadata.xml').getroot()
+
+          def entries(root):
+              result = {}
+              for component in root.findall('.//g:component', ns):
+                  prefix = (component.get('group'), component.get('name'), component.get('version'))
+                  for artifact in component.findall('g:artifact', ns):
+                      values = artifact.findall('g:sha256', ns)
+                      if len(values) != 1:
+                          raise SystemExit(f'Invalid SHA-256 entry: {prefix} / {artifact.get("name")}')
+                      key = (*prefix, artifact.get('name'))
+                      if key in result:
+                          raise SystemExit(f'Duplicate artifact entry: {key}')
+                      result[key] = values[0].get('value')
+              return result
+
+          old_entries, new_entries = entries(old), entries(new)
+          if any(new_entries.get(key) != value for key, value in old_entries.items()):
+              raise SystemExit('One or more existing trusted checksums changed or disappeared.')
+          for root in (old, new):
+              config = root.find('g:configuration', ns)
+              if config is None or config.findtext('g:verify-metadata', namespaces=ns) != 'true':
+                  raise SystemExit('Dependency metadata verification must remain enabled.')
+          if new.find('.//g:trusted-artifacts', ns) is not None:
+              raise SystemExit('Broad trusted-artifacts rules are forbidden.')
+          if new.findall('.//g:sha1', ns) or new.findall('.//g:sha512', ns):
+              raise SystemExit('Only SHA-256 entries may be stored in Gradle metadata.')
+          if not any(c.get('group') == 'org.owasp' and c.get('name') == 'dependency-check-gradle' and c.get('version') == '12.2.2' for c in new.findall('.//g:component', ns)):
+              raise SystemExit('OWASP Dependency-Check Gradle plugin 12.2.2 is missing.')
+          print(f'Validated policy: {len(old_entries)} old checksums preserved; {len(new_entries) - len(old_entries)} new checksums independently validated.')
           PY
 
       - name: Retain checksum candidate metadata
@@ -109,57 +183,8 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
-      - name: Validate generated metadata against existing trusted checksums
-        id: validate
-        if: steps.generate.outcome == 'success'
-        env:
-          ORIGINAL_METADATA: ${{ runner.temp }}/verification-metadata.original.xml
-        run: |
-          python3 - <<'PY'
-          import os
-          import xml.etree.ElementTree as ET
-          from pathlib import Path
-          ns = {'g': 'https://schema.gradle.org/dependency-verification'}
-          old = ET.parse(os.environ['ORIGINAL_METADATA']).getroot()
-          new = ET.parse('gradle/verification-metadata.xml').getroot()
-          def entries(root):
-              result = {}
-              for component in root.findall('.//g:component', ns):
-                  prefix = (component.get('group'), component.get('name'), component.get('version'))
-                  for artifact in component.findall('g:artifact', ns):
-                      checksums = artifact.findall('g:sha256', ns)
-                      if len(checksums) != 1 or len(checksums[0].get('value', '')) != 64:
-                          raise SystemExit(f'Invalid SHA-256 entry: {prefix} / {artifact.get("name")}')
-                      value = checksums[0].get('value')
-                      if any(c not in '0123456789abcdef' for c in value.lower()):
-                          raise SystemExit(f'Non-hex SHA-256 entry: {prefix} / {artifact.get("name")}')
-                      key = (*prefix, artifact.get('name'))
-                      if key in result:
-                          raise SystemExit(f'Duplicate artifact entry: {key}')
-                      result[key] = value
-              return result
-          old_entries, new_entries = entries(old), entries(new)
-          changed = [key for key, value in old_entries.items() if new_entries.get(key) != value]
-          if changed:
-              raise SystemExit(f'Generated metadata removed or changed {len(changed)} existing checksums: {changed[:5]}')
-          added = len(new_entries) - len(old_entries)
-          if added < 0:
-              raise SystemExit('Generated metadata unexpectedly has fewer checksums than the trusted baseline')
-          for root in (old, new):
-              config = root.find('g:configuration', ns)
-              if config is None or config.findtext('g:verify-metadata', namespaces=ns) != 'true':
-                  raise SystemExit('Dependency metadata verification must remain enabled')
-          if new.find('.//g:trusted-artifacts', ns) is not None:
-              raise SystemExit('Broad trusted-artifacts rules are forbidden')
-          if new.findall('.//g:sha1', ns) or new.findall('.//g:sha512', ns):
-              raise SystemExit('Unexpected non-SHA-256 checksum entries')
-          if not any(c.get('group') == 'org.owasp' and c.get('name') == 'dependency-check-gradle' and c.get('version') == '12.2.2' for c in new.findall('.//g:component', ns)):
-              raise SystemExit('OWASP Dependency-Check Gradle plugin 12.2.2 is missing from generated metadata')
-          print(f'Validated: {len(old_entries)} existing SHA-256 entries unchanged; {added} new entries; {len(new_entries)} total.')
-          PY
-
-      - name: Fail if checksum generation or validation failed
+      - name: Fail if generation or validation failed
         if: steps.generate.outcome != 'success' || steps.validate.outcome != 'success'
         run: |
-          echo '::error::Checksum generation or metadata validation failed. No checksum approval commit or vulnerability audit was performed.'
+          echo '::error::Checksum generation or independent validation failed. No checksum approval commit or vulnerability audit was performed.'
           exit 1
