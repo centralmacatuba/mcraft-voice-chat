@@ -209,9 +209,6 @@ public final class VoicePlayerManager implements PluginMessageListener, Listener
 
     public void sendNearby(Player player, JsonArray nearbyPlayers, JsonArray mutedIdentities) {
         if (!activePlayers.containsKey(player.getUniqueId())) return;
-        JsonObject payload = new JsonObject();
-        payload.add("players", nearbyPlayers);
-        payload.add("forceMuted", mutedIdentities);
         // Keep the proximity update bounded even if a crowded room or unusually long names
         // produce a payload larger than the signed-i16 pstring limit.
         Set<String> mutedIds = new HashSet<>();
