@@ -11,8 +11,11 @@ import org.junit.jupiter.api.Test;
 import org.mockbukkit.mockbukkit.MockBukkit;
 import org.mockbukkit.mockbukkit.ServerMock;
 import java.io.File;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.atomic.AtomicInteger;
 import static org.junit.jupiter.api.Assertions.*;
 
 class VoicePlayerManagerPermissionTest {
@@ -92,6 +95,94 @@ class VoicePlayerManagerPermissionTest {
         YamlConfiguration persisted = YamlConfiguration.loadConfiguration(
                 new File(plugin.getDataFolder(), "config.yml"));
         assertTrue(persisted.getStringList("voice-chat.moderation.muted-players").contains(playerId.toString()));
+    }
+
+
+    @Test
+    void synchronizesPermissionGrantBeforeTokenAndRevokesRemoteAccessOnPermissionLoss() throws Exception {
+        List<Boolean> allowedStates = new ArrayList<>();
+        List<Long> revisions = new ArrayList<>();
+        AtomicInteger tokenRequests = new AtomicInteger();
+        VoiceAccessProvider accessProvider = (uuid, serverId, room, allowed, revision, operationId) -> {
+            allowedStates.add(allowed);
+            revisions.add(revision);
+            return CompletableFuture.completedFuture(null);
+        };
+        VoicePlayerManager manager = new VoicePlayerManager(plugin,
+                (uuid, username, serverId, room, forceMuted) -> {
+                    tokenRequests.incrementAndGet();
+                    return CompletableFuture.completedFuture(credentials());
+                }, accessProvider);
+        Player player = server.addPlayer();
+
+        manager.onPluginMessageReceived(VoiceMessageCodec.CHANNEL, player,
+                VoiceMessageCodec.encode("enable", new JsonObject()));
+
+        assertEquals(List.of(true), allowedStates);
+        assertEquals(0, tokenRequests.get(), "Token issuance must wait for remote permission synchronization.");
+        server.getScheduler().performOneTick();
+        server.getScheduler().performOneTick();
+        assertEquals(1, tokenRequests.get());
+        assertEquals(1, manager.getActivePlayers().size());
+
+        player.addAttachment(plugin).setPermission("mcraftvoice.use", false);
+        manager.enforceCurrentPermissions();
+
+        assertTrue(manager.getActivePlayers().isEmpty(), "Local access must be revoked immediately.");
+        assertEquals(List.of(true, false), allowedStates);
+        assertEquals(List.of(1L, 2L), revisions);
+    }
+
+    @Test
+    void latePermissionGrantSyncCannotRestoreAccessAfterNewerRevocation() throws Exception {
+        List<Boolean> allowedStates = new ArrayList<>();
+        List<Long> revisions = new ArrayList<>();
+        List<CompletableFuture<Void>> responses = new ArrayList<>();
+        AtomicInteger tokenRequests = new AtomicInteger();
+        VoiceAccessProvider accessProvider = (uuid, serverId, room, allowed, revision, operationId) -> {
+            allowedStates.add(allowed);
+            revisions.add(revision);
+            CompletableFuture<Void> response = new CompletableFuture<>();
+            responses.add(response);
+            return response;
+        };
+        VoicePlayerManager manager = new VoicePlayerManager(plugin,
+                (uuid, username, serverId, room, forceMuted) -> {
+                    tokenRequests.incrementAndGet();
+                    return CompletableFuture.completedFuture(credentials());
+                }, accessProvider);
+        Player player = server.addPlayer();
+
+        manager.onPluginMessageReceived(VoiceMessageCodec.CHANNEL, player,
+                VoiceMessageCodec.encode("enable", new JsonObject()));
+        assertEquals(List.of(true), allowedStates);
+
+        player.addAttachment(plugin).setPermission("mcraftvoice.use", false);
+        manager.enforceCurrentPermissions();
+
+        assertEquals(List.of(true, false), allowedStates);
+        assertEquals(List.of(1L, 2L), revisions);
+        responses.get(0).complete(null);
+        server.getScheduler().performOneTick();
+
+        assertEquals(0, tokenRequests.get(), "A late grant acknowledgement must not provision a token.");
+        responses.get(1).complete(null);
+        server.getScheduler().performOneTick();
+        assertTrue(manager.getActivePlayers().isEmpty());
+    }
+
+    @Test
+    void persistsMonotonicAccessControlRevisionsBeforeReturning() {
+        VoicePlayerManager manager = new VoicePlayerManager(plugin,
+                (uuid, username, serverId, room, forceMuted) -> CompletableFuture.completedFuture(credentials()));
+        UUID playerId = UUID.randomUUID();
+
+        assertEquals(1L, manager.allocateAccessRevision(playerId));
+        assertEquals(2L, manager.allocateAccessRevision(playerId));
+
+        YamlConfiguration persisted = YamlConfiguration.loadConfiguration(
+                new File(plugin.getDataFolder(), "config.yml"));
+        assertEquals(2L, persisted.getLong("voice-chat.access-control.revisions." + playerId));
     }
 
     private static VoiceCredentials credentials() {
