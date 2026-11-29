@@ -287,6 +287,8 @@ public final class VoicePlayerManager implements PluginMessageListener, Listener
         }
 
         UUID operationId = UUID.randomUUID();
+        // A dispatched change makes the previous acknowledgement stale until this revision succeeds.
+        remotePermissionStates.remove(playerId);
         pendingPermissionStates.put(playerId, allowed);
         latestPermissionRevisions.put(playerId, revision);
         final java.util.concurrent.CompletableFuture<Void> request;
