@@ -55,7 +55,7 @@ jobs:
             echo "::error::Add the repository Actions secret NVD_API_KEY before running the full NVD vulnerability database sync."
             exit 1
           fi
-          printf 'NVD_API_KEY=%s\\n' "$NVD_API_KEY_SECRET" >> "$GITHUB_ENV"
+          printf 'NVD_API_KEY=%s\n' "$NVD_API_KEY_SECRET" >> "$GITHUB_ENV"
 
       - name: Run dependency vulnerability audit
         run: ./gradlew --no-daemon --warning-mode all -PdependencyAudit dependencyCheckAnalyze
