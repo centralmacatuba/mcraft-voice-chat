@@ -18,6 +18,12 @@ class HttpVoiceTokenProviderTransportTest {
     private static final String ROOM = "minecraft-survival";
 
     @Test
+    void productionHttpClientNeverFollowsRedirects() {
+        assertEquals(java.net.http.HttpClient.Redirect.NEVER,
+                HttpVoiceTokenProvider.createHttpClient(Duration.ofSeconds(3)).followRedirects());
+    }
+
+    @Test
     void sendsAuthenticatedRequestAndParsesSuccessfulResponse() {
         StubHttpClient client = response(200, tokenResponse());
         HttpVoiceTokenProvider provider = provider(client);
