@@ -322,6 +322,7 @@ public final class VoicePlayerManager implements PluginMessageListener, Listener
     private void completePermissionSync(UUID playerId, boolean allowed, long revision, Long pendingRequestId,
                                         String playerName, boolean requestedForceMuted, Throwable error) {
         if (!Long.valueOf(revision).equals(latestPermissionRevisions.get(playerId))) return;
+        latestPermissionRevisions.remove(playerId);
         pendingPermissionStates.remove(playerId);
         if (error != null) {
             if (!allowed) {
@@ -337,7 +338,12 @@ public final class VoicePlayerManager implements PluginMessageListener, Listener
             return;
         }
 
-        remotePermissionStates.put(playerId, allowed);
+        Player currentlyOnline = Bukkit.getPlayer(playerId);
+        if (allowed || (currentlyOnline != null && currentlyOnline.isOnline())) {
+            remotePermissionStates.put(playerId, allowed);
+        } else {
+            remotePermissionStates.remove(playerId);
+        }
         permissionRetryAfter.remove(playerId);
         if (pendingRequestId == null || !pendingRequestId.equals(pendingRequests.get(playerId))) return;
 
