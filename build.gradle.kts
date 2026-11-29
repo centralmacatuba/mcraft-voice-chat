@@ -82,6 +82,26 @@ dependencies {
         testImplementation("com.google.guava:guava:33.8.0-jre") {
             because("Keep the Paper test classpath on the same patched Guava release.")
         }
+
+        // Keep vulnerable transitive dependencies from Paper/MockBukkit on patched releases.
+        compileOnly("org.codehaus.plexus:plexus-utils:3.6.1") {
+            because("Fixes CVE-2025-67030 in the resolved Paper compile dependency graph.")
+        }
+        testImplementation("org.codehaus.plexus:plexus-utils:3.6.1") {
+            because("Fixes CVE-2025-67030 in the resolved Paper/MockBukkit test dependency graph.")
+        }
+        compileOnly("org.apache.commons:commons-lang3:3.18.0") {
+            because("Fixes CVE-2025-48924 in the resolved compile dependency graph.")
+        }
+        testImplementation("org.apache.commons:commons-lang3:3.18.0") {
+            because("Fixes CVE-2025-48924 in the resolved test dependency graph.")
+        }
+        compileOnly("org.apache.logging.log4j:log4j-api:2.25.5") {
+            because("Fixes CVE-2026-49844 in Apache Log4j API.")
+        }
+        testImplementation("org.apache.logging.log4j:log4j-api:2.25.5") {
+            because("Keep the resolved test dependency graph on the patched Log4j API release.")
+        }
     }
 }
 
@@ -117,8 +137,37 @@ tasks.register("verifyGuavaResolution") {
     }
 }
 
+tasks.register("verifySecurityDependencyResolution") {
+    group = "verification"
+    description = "Ensures known vulnerable transitive dependencies resolve to reviewed patched versions."
+    doLast {
+        val expected = mapOf(
+            "org.codehaus.plexus:plexus-utils" to "3.6.1",
+            "org.apache.commons:commons-lang3" to "3.18.0",
+            "org.apache.logging.log4j:log4j-api" to "2.25.5",
+        )
+        val configurationsToCheck = listOf(
+            configurations.compileClasspath.get(),
+            configurations.testRuntimeClasspath.get(),
+        )
+        val resolved = configurationsToCheck.flatMap { configuration ->
+            configuration.incoming.resolutionResult.allComponents.mapNotNull { component ->
+                component.moduleVersion?.let { module ->
+                    "${module.group}:${module.name}" to module.version
+                }
+            }
+        }.groupBy({ it.first }, { it.second })
+        expected.forEach { (module, version) ->
+            val actual = resolved[module].orEmpty().distinct()
+            check(actual.isEmpty() || actual == listOf(version)) {
+                "Expected $module to resolve only to $version, found: $actual"
+            }
+        }
+    }
+}
+
 tasks.check {
-    dependsOn("verifyGuavaResolution")
+    dependsOn("verifyGuavaResolution", "verifySecurityDependencyResolution")
 }
 
 tasks.processResources {
