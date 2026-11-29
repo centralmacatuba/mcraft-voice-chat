@@ -177,6 +177,7 @@ jobs:
           fi
 
       # Avoid passing an empty NVD_API_KEY into the Dependency-Check JVM.
+      # Keep NVD_API_KEY absent unless a non-empty repository secret exists.
       - name: Configure NVD API key when a secret is provided
         if: steps.validate.outcome == 'success'
         env:
