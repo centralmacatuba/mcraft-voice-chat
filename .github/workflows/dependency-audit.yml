@@ -1,0 +1,80 @@
+name: Dependency Vulnerability Audit
+
+on:
+  pull_request:
+    branches:
+      - principal
+      - feat/initial-paper-implementation
+  push:
+    branches:
+      - principal
+  schedule:
+    - cron: "17 4 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dependency-audit-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  audit:
+    name: OWASP Dependency-Check (Java 21)
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Java
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up Gradle and cache Dependency-Check data
+        uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+        with:
+          gradle-home-cache-includes: |
+            caches
+            notifications
+            dependency-check-data
+
+      - name: Configure required NVD API key
+        env:
+          NVD_API_KEY_SECRET: ${{ secrets.NVD_API_KEY }}
+        run: |
+          if [ -z "${NVD_API_KEY_SECRET:-}" ]; then
+            echo "::error::Add the repository Actions secret NVD_API_KEY before running the full NVD vulnerability database sync."
+            exit 1
+          fi
+          printf 'NVD_API_KEY=%s\n' "$NVD_API_KEY_SECRET" >> "$GITHUB_ENV"
+
+      - name: Run dependency vulnerability audit
+        run: ./gradlew --no-daemon --warning-mode all -PdependencyAudit dependencyCheckAnalyze
+
+      - name: Upload SARIF to GitHub Code Scanning
+        if: always() && hashFiles('build/reports/dependency-check/dependency-check-report.sarif') != '' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.fork == false)
+        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4
+        with:
+          sarif_file: build/reports/dependency-check/dependency-check-report.sarif
+          category: owasp-dependency-check
+
+      - name: Retain detailed audit reports
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dependency-check-reports-${{ github.run_id }}
+          path: |
+            build/reports/dependency-check/dependency-check-report.html
+            build/reports/dependency-check/dependency-check-report.json
+            build/reports/dependency-check/dependency-check-report.sarif
+          if-no-files-found: warn
+          retention-days: 30
