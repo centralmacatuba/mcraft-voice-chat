@@ -54,6 +54,13 @@ class VoiceMessageCodecTest {
     }
 
     @Test
+    void rejectsPayloadExceedingSignedI16PstringLimit() {
+        JsonObject payload = new JsonObject();
+        payload.addProperty("data", "x".repeat(Short.MAX_VALUE));
+        assertThrows(IOException.class, () -> VoiceMessageCodec.encode("nearby", payload));
+    }
+
+    @Test
     void rejectsEmptyAction() {
         byte[] packet = new byte[]{0, 0, 0, 2, '{', '}'};
         assertThrows(IOException.class, () -> VoiceMessageCodec.decode(packet));
