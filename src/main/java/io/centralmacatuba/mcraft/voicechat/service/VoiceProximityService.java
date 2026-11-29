@@ -6,7 +6,10 @@ import io.centralmacatuba.mcraft.voicechat.McraftVoiceChatPlugin;
 import org.bukkit.Location;
 import org.bukkit.entity.Player;
 
+import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Comparator;
+import java.util.List;
 import java.util.UUID;
 
 public final class VoiceProximityService {
@@ -25,22 +28,33 @@ public final class VoiceProximityService {
         double hearingRange = plugin.getHearingRange();
         double hearingRangeSquared = hearingRange * hearingRange;
 
-        for (Player listener : activePlayers) {
-            if (!listener.isOnline()) {
-                continue;
-            }
+        // Sort once for deterministic payload ordering, then index players into range-sized
+        // horizontal cells. Each listener only inspects its own cell and the eight neighbors.
+        List<PlayerSnapshot> snapshots = new ArrayList<>();
+        for (Player player : activePlayers) {
+            if (!player.isOnline()) continue;
+            Location location = player.getLocation();
+            snapshots.add(new PlayerSnapshot(player, location));
+        }
+        snapshots.sort(Comparator.comparing(snapshot -> snapshot.player().getUniqueId()));
+
+        ProximitySpatialIndex<PlayerSnapshot> index =
+                new ProximitySpatialIndex<>(Math.max(1.0, hearingRange));
+        for (PlayerSnapshot snapshot : snapshots) {
+            index.add(snapshot, snapshot.worldId(), snapshot.location().getX(), snapshot.location().getZ());
+        }
+
+        for (PlayerSnapshot listenerSnapshot : snapshots) {
+            Player listener = listenerSnapshot.player();
             JsonArray nearby = new JsonArray();
             JsonArray muted = new JsonArray();
-            Location listenerLocation = listener.getLocation();
 
-            for (Player speaker : activePlayers) {
-                if (speaker.getUniqueId().equals(listener.getUniqueId()) || !speaker.isOnline()) {
-                    continue;
-                }
-                if (!listener.getWorld().equals(speaker.getWorld())) {
-                    continue;
-                }
-                if (listenerLocation.distanceSquared(speaker.getLocation()) > hearingRangeSquared) {
+            for (PlayerSnapshot speakerSnapshot : index.candidates(
+                    listenerSnapshot.worldId(), listenerSnapshot.location().getX(),
+                    listenerSnapshot.location().getZ())) {
+                Player speaker = speakerSnapshot.player();
+                if (speaker.getUniqueId().equals(listener.getUniqueId()) || !speaker.isOnline()) continue;
+                if (listenerSnapshot.location().distanceSquared(speakerSnapshot.location()) > hearingRangeSquared) {
                     continue;
                 }
 
@@ -49,11 +63,15 @@ public final class VoiceProximityService {
                 entry.addProperty("identity", speakerId.toString());
                 entry.addProperty("username", speaker.getName());
                 nearby.add(entry);
-                if (playerManager.isForceMuted(speakerId)) {
-                    muted.add(speakerId.toString());
-                }
+                if (playerManager.isForceMuted(speakerId)) muted.add(speakerId.toString());
             }
             playerManager.sendNearby(listener, nearby, muted);
+        }
+    }
+
+    private record PlayerSnapshot(Player player, Location location) {
+        private UUID worldId() {
+            return location.getWorld().getUID();
         }
     }
 }
