@@ -89,7 +89,9 @@ public class McraftVoiceChatPlugin extends JavaPlugin {
         getServer().getMessenger().registerOutgoingPluginChannel(this, VoiceMessageCodec.CHANNEL);
         getServer().getPluginManager().registerEvents(playerManager, this);
 
-        long interval = Math.max(1, getConfig().getLong("voice-chat.proximity.update-interval-ticks", 10));
+        // Keep the scheduler interval within 1 tick (50 ms) and 1200 ticks (60 s).
+        long interval = Math.max(1, Math.min(1_200,
+                getConfig().getLong("voice-chat.proximity.update-interval-ticks", 10)));
         Bukkit.getScheduler().runTaskTimer(this, proximityService::tick, interval, interval);
         getLogger().info("Mcraft Voice Chat enabled on Paper; protocol channel: " + VoiceMessageCodec.CHANNEL);
     }
