@@ -13,6 +13,8 @@ For that reason, do not replace the 1.21.11 dependency with a guessed release co
 - Never use `--write-verification-metadata` as an automatic CI repair or disable verification to bypass a mismatch.
 - Release builds must run from the exact source commit and pass the same verification.
 
+This process is fail-closed but does **not** make a mutable SNAPSHOT reproducible. If Paper republishes 1.21.11 after a release tag is created, rebuilding that old tag can fail its checksum verification; do not silently regenerate checksums on an existing tag. Build and verify the release artifact before creating the tag, preserve the artifact, and treat any post-tag SNAPSHOT change as a release reproducibility limitation.
+
 Revisit this decision only when the project intentionally raises its supported server version to Paper 26.1 or later and adopts the corresponding Java toolchain. At that point, pin an immutable `{VERSION}.build.{BUILD}-stable` coordinate instead of using a dynamic version.
 
 ## Transitive dependencies
