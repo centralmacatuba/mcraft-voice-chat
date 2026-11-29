@@ -371,7 +371,7 @@ public final class VoicePlayerManager implements PluginMessageListener, Listener
                     return;
                 }
                 syncPermissionState(playerId, false, null, playerName, false);
-            }, FAILURE_COOLDOWN_MILLIS / 50L);
+            }, FAILURE_COOLDOWN_MILLIS / 50L + 2L);
         } catch (IllegalPluginAccessException ignored) {
             // Plugin disabled before the retry could be scheduled.
         }
