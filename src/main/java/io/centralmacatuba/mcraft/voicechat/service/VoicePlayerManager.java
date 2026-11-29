@@ -287,18 +287,30 @@ public final class VoicePlayerManager implements PluginMessageListener, Listener
         UUID operationId = UUID.randomUUID();
         pendingPermissionStates.put(playerId, allowed);
         latestPermissionRevisions.put(playerId, revision);
-        accessProvider.setPermissionAllowed(playerId, plugin.getServerId(), plugin.getRoomName(),
-                        allowed, revision, operationId)
-                .whenComplete((ignored, error) -> {
-                    if (!plugin.isEnabled()) return;
-                    try {
-                        Bukkit.getScheduler().runTask(plugin, () -> completePermissionSync(
-                                playerId, allowed, revision, pendingRequestId, playerName,
-                                requestedForceMuted, error));
-                    } catch (IllegalPluginAccessException ignoredException) {
-                        // Plugin disabled while the access-control request was completing.
-                    }
-                });
+        final java.util.concurrent.CompletableFuture<Void> request;
+        try {
+            request = accessProvider.setPermissionAllowed(playerId, plugin.getServerId(), plugin.getRoomName(),
+                    allowed, revision, operationId);
+        } catch (RuntimeException exception) {
+            completePermissionSync(playerId, allowed, revision, pendingRequestId, playerName,
+                    requestedForceMuted, exception);
+            return;
+        }
+        if (request == null) {
+            completePermissionSync(playerId, allowed, revision, pendingRequestId, playerName,
+                    requestedForceMuted, new IllegalStateException("Access-control provider returned no future."));
+            return;
+        }
+        request.whenComplete((ignored, error) -> {
+            if (!plugin.isEnabled()) return;
+            try {
+                Bukkit.getScheduler().runTask(plugin, () -> completePermissionSync(
+                        playerId, allowed, revision, pendingRequestId, playerName,
+                        requestedForceMuted, error));
+            } catch (IllegalPluginAccessException ignoredException) {
+                // Plugin disabled while the access-control request was completing.
+            }
+        });
     }
 
     private void completePermissionSync(UUID playerId, boolean allowed, long revision, Long pendingRequestId,
