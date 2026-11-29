@@ -178,7 +178,13 @@ jobs:
         if: steps.validate.outcome == 'success'
         env:
           NVD_API_KEY: ${{ secrets.NVD_API_KEY }}
-        run: ./gradlew --no-daemon --warning-mode all -PdependencyAudit dependencyCheckAnalyze
+        run: |
+          if [ -n "${NVD_API_KEY:-}" ]; then
+            export NVD_API_KEY
+          else
+            unset NVD_API_KEY
+          fi
+          ./gradlew --no-daemon --warning-mode all -PdependencyAudit dependencyCheckAnalyze
 
       - name: Upload SARIF to GitHub Code Scanning
         if: always() && hashFiles('build/reports/dependency-check/dependency-check-report.sarif') != ''
