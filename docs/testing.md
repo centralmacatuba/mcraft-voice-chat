@@ -76,7 +76,8 @@ These checks require the access-control endpoint described in the backend contra
 - Enable voice chat for a permitted player; verify the plugin sends `allowed=true` and does not request a token until the backend acknowledges the permission-source update.
 - Revoke `mcraftvoice.use` from an active player; verify local session/proximity state is invalidated on the next permission poll (default 20 ticks), then verify the backend receives a higher-revision `allowed=false` operation and disconnects the LiveKit participant.
 - Revoke permission while both the permission grant and token request are pending. Delay the older grant response; verify the plugin never sends a token after local permission loss and the backend's revision/fencing logic leaves the latest deny effective.
-- Restore `mcraftvoice.use`; verify the plugin synchronizes `allowed=true` before requesting a new token and that independent moderation/administrative denies remain effective.
+- Quit the Paper server while voice chat is active; verify the plugin sends `allowed=false` so a stale LiveKit participant cannot reconnect after leaving the game server.
+- Rejoin with `mcraftvoice.use`; verify the plugin synchronizes `allowed=true` before requesting a new token and that independent moderation/administrative denies remain effective.
 - Return non-2xx or time out the access-control request; verify no new token is requested after a failed grant synchronization. For failed revocation, verify local state remains invalidated, a warning is logged without secrets, and the backend retry occurs after the configured failure cooldown.
 - Test token issuance racing with revocation on both LiveKit Cloud and self-hosted deployments; verify the backend prevents a token/participant created by an older in-flight request from restoring access.
 - Leave the endpoint unconfigured and verify status clearly reports local-only cleanup rather than claiming remote revocation.
