@@ -137,7 +137,7 @@ A fila do plugin apenas serializa o envio local. O compare-and-set do backend im
 
 Uma indicação `forceMuted` enviada ao cliente não é aplicação efetiva. A permissão do participante no LiveKit é a fronteira de aplicação. Se o participante estiver offline, persista a política e garanta que o próximo token seja emitido sem permissão de publicação.
 
-Atualmente, o plugin invalida o estado local de sessão ativa/pendente quando `mcraftvoice.use` é revogada, mas o protocolo upstream não possui uma ação `disable` do servidor para o cliente e este repositório ainda não chama uma operação do backend para remover o participante/controlar sua admissão nesse evento. Portanto, um participante já conectado ao LiveKit pode continuar conectado até que o cliente se desconecte ou a sessão termine. Não considere a revalidação local da permissão como revogação remota imediata.
+Quando `mcraftvoice.use` é revogada ou o jogador sai do servidor, o plugin invalida imediatamente o estado local de sessão ativa/pendente. Se `voice-chat.access-control.endpoint` estiver configurado, também envia uma atualização versionada `allowed=false` para solicitar a revogação da admissão remota. A desconexão efetiva no LiveKit e o bloqueio de reconexão só são garantidos quando o backend implementa os requisitos de ordenação, fencing e reconciliação descritos acima; o plugin não consegue comprovar sozinho que a aplicação remota foi concluída. Sem o endpoint, a revogação é apenas local. O protocolo upstream ainda não possui uma ação `disable` do servidor para o cliente; portanto, não descreva apenas a limpeza local como revogação remota imediata.
 
 ## Operação
 
