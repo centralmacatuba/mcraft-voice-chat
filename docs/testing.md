@@ -12,6 +12,28 @@ The token and moderation HTTP providers are tested through an injected JDK `Http
 
 These are HTTP-client boundary tests, not TLS/socket interoperability tests. The providers still require HTTPS endpoints in production, and the real backend/LiveKit integration remains part of the manual end-to-end plan.
 
+## Automated proximity correctness and scale checks
+
+The spatial-index tests include deterministic sparse and dense workloads:
+
+- 10,000 widely distributed positions verify that a sparse query inspects only the relevant grid neighborhood rather than the full population.
+- 10,000 seeded random positions and 100 queries verify that every player within the horizontal hearing radius is present in the candidate set, including negative coordinates and cell boundaries.
+- A 1,000-player dense cluster verifies that dense buckets retain all candidates for the caller's exact 3D distance filtering.
+
+These are deterministic correctness and candidate-pruning regression tests, not wall-clock benchmarks. They do not establish a particular Paper TPS/MSPT or prove performance under a real server workload. Dense clusters can still require examining many candidates.
+
+## Real-server performance profile
+
+After the backend/client end-to-end path is available, profile a real Paper server with representative populations of 10, 50, 100, and 200 connected players. For each population, record both a spread-out world and a dense same-area cluster, plus players split across multiple worlds. Use Paper's available profiler/timing facilities (for example, Spark where installed) and record:
+
+- Paper build, Java version, plugin commit, player count, and test duration.
+- Server TPS and MSPT before and during the voice proximity workload.
+- CPU and memory usage, plus the measured duration/frequency of the proximity task when the profiler exposes it.
+- Number and encoded size of nearby updates, including the 128-player cap.
+- Whether movement, world changes, joins, and quits cause stale or repeated updates.
+
+Do not treat synthetic index tests as a substitute for this profile. Avoid production credentials and real player data in test evidence.
+
 # Manual integration test plan
 
 This checklist describes tests that require a real Paper server, a compatible Minecraft Web Client build, the trusted backend, and a non-production LiveKit room. Passing unit tests does not establish end-to-end compatibility.
