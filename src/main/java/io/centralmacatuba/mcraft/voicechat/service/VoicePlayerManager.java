@@ -102,7 +102,7 @@ public final class VoicePlayerManager implements PluginMessageListener, Listener
     public void onPlayerJoin(PlayerJoinEvent event) {
         Player player = event.getPlayer();
         if (accessProvider != null && !player.hasPermission("mcraftvoice.use")) {
-            syncPermissionState(player, false, null, player.getName(), false);
+            syncPermissionState(player.getUniqueId(), false, null, player.getName(), false);
         }
         Bukkit.getScheduler().runTask(plugin, () -> announceAvailable(player));
     }
@@ -122,7 +122,7 @@ public final class VoicePlayerManager implements PluginMessageListener, Listener
         UUID playerId = event.getPlayer().getUniqueId();
         // Voice admission is tied to an online Paper session; prevent stale LiveKit reconnects after quit.
         if (accessProvider != null) {
-            syncPermissionState(event.getPlayer(), false, null, event.getPlayer().getName(), false);
+            syncPermissionState(event.getPlayer().getUniqueId(), false, null, event.getPlayer().getName(), false);
         }
         disable(playerId);
         failedRequestCooldowns.remove(playerId);
@@ -154,7 +154,7 @@ public final class VoicePlayerManager implements PluginMessageListener, Listener
         pendingRequests.put(playerId, requestId);
         boolean requestedForceMuted = forceMuted.contains(playerId);
         if (accessProvider != null && !Boolean.TRUE.equals(remotePermissionStates.get(playerId))) {
-            syncPermissionState(player, true, requestId, playerName, requestedForceMuted);
+            syncPermissionState(player.getUniqueId(), true, requestId, playerName, requestedForceMuted);
         } else {
             requestCredentials(playerId, playerName, requestId, requestedForceMuted);
         }
@@ -226,7 +226,7 @@ public final class VoicePlayerManager implements PluginMessageListener, Listener
                 // Drop local state immediately; the remote admission update is asynchronous.
                 disable(player.getUniqueId());
                 if (player.isOnline()) {
-                    syncPermissionState(player, false, null, player.getName(), false);
+                    syncPermissionState(player.getUniqueId(), false, null, player.getName(), false);
                 }
             }
         }
@@ -235,7 +235,7 @@ public final class VoicePlayerManager implements PluginMessageListener, Listener
             if (player == null || !player.isOnline() || !player.hasPermission("mcraftvoice.use")) {
                 pendingRequests.remove(pending.getKey(), pending.getValue());
                 if (player != null && player.isOnline()) {
-                    syncPermissionState(player, false, null, player.getName(), false);
+                    syncPermissionState(player.getUniqueId(), false, null, player.getName(), false);
                 }
             }
         }
@@ -243,7 +243,7 @@ public final class VoicePlayerManager implements PluginMessageListener, Listener
             // Also synchronize players who have no active voice session, and retry failed revocations.
             for (Player player : Bukkit.getOnlinePlayers()) {
                 if (!player.hasPermission("mcraftvoice.use")) {
-                    syncPermissionState(player, false, null, player.getName(), false);
+                    syncPermissionState(player.getUniqueId(), false, null, player.getName(), false);
                 }
             }
         }
@@ -253,16 +253,14 @@ public final class VoicePlayerManager implements PluginMessageListener, Listener
      * Persists and sends the Paper permission-source state before issuing a token or after
      * access is revoked. Backend revisions fence late/out-of-order requests.
      */
-    private void syncPermissionState(Player player, boolean allowed, Long pendingRequestId,
+    private void syncPermissionState(UUID playerId, boolean allowed, Long pendingRequestId,
                                      String playerName, boolean requestedForceMuted) {
         if (accessProvider == null) {
             if (pendingRequestId != null) {
-                requestCredentials(player.getUniqueId(), playerName, pendingRequestId, requestedForceMuted);
+                requestCredentials(playerId, playerName, pendingRequestId, requestedForceMuted);
             }
             return;
         }
-
-        UUID playerId = player.getUniqueId();
         Boolean pendingState = pendingPermissionStates.get(playerId);
         if (allowed && Boolean.TRUE.equals(remotePermissionStates.get(playerId)) && pendingState == null) {
             if (pendingRequestId != null) {
@@ -328,6 +326,7 @@ public final class VoicePlayerManager implements PluginMessageListener, Listener
         if (error != null) {
             if (!allowed) {
                 permissionRetryAfter.put(playerId, System.currentTimeMillis() + FAILURE_COOLDOWN_MILLIS);
+                schedulePermissionRetry(playerId, playerName);
             }
             plugin.getLogger().log(Level.WARNING,
                     "Remote voice access state could not be synchronized for " + playerId, error);
@@ -349,10 +348,27 @@ public final class VoicePlayerManager implements PluginMessageListener, Listener
         }
         if (!onlinePlayer.hasPermission("mcraftvoice.use")) {
             pendingRequests.remove(playerId);
-            syncPermissionState(onlinePlayer, false, null, playerName, false);
+            syncPermissionState(playerId, false, null, playerName, false);
             return;
         }
         requestCredentials(playerId, playerName, pendingRequestId, requestedForceMuted);
+    }
+
+    private void schedulePermissionRetry(UUID playerId, String playerName) {
+        try {
+            Bukkit.getScheduler().runTaskLater(plugin, () -> {
+                if (!plugin.isEnabled()) return;
+                Player onlinePlayer = Bukkit.getPlayer(playerId);
+                if (onlinePlayer != null && onlinePlayer.isOnline()
+                        && onlinePlayer.hasPermission("mcraftvoice.use")) {
+                    // A newly permitted player will synchronize an allow before requesting a token.
+                    return;
+                }
+                syncPermissionState(playerId, false, null, playerName, false);
+            }, FAILURE_COOLDOWN_MILLIS / 50L);
+        } catch (IllegalPluginAccessException ignored) {
+            // Plugin disabled before the retry could be scheduled.
+        }
     }
 
     public void sendNearby(Player player, JsonArray nearbyPlayers, JsonArray mutedIdentities) {
