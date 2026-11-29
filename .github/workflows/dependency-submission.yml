@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - principal
+      - feat/initial-paper-implementation
 
 permissions:
   contents: read
