@@ -111,10 +111,20 @@ public final class VoiceChatCommand implements CommandExecutor, TabCompleter {
                                             NamedTextColor.RED));
                                     return;
                                 }
-                                playerManager.setForceMuted(targetId, mute);
-                                sender.sendMessage(Component.text(targetName
-                                        + (mute ? " foi silenciado no LiveKit." : " teve o mute removido no LiveKit."),
-                                        NamedTextColor.GREEN));
+                                try {
+                                    playerManager.setForceMuted(targetId, mute);
+                                    sender.sendMessage(Component.text(targetName
+                                            + (mute ? " foi silenciado no LiveKit." : " teve o mute removido no LiveKit."),
+                                            NamedTextColor.GREEN));
+                                } catch (java.io.IOException persistenceError) {
+                                    plugin.getLogger().log(Level.SEVERE,
+                                            "Backend confirmed voice moderation, but the local mute mirror could not be persisted for "
+                                                    + targetId, persistenceError);
+                                    sender.sendMessage(Component.text(
+                                            "O backend confirmou a moderação, mas não foi possível persistir o espelho local. "
+                                                    + "A política remota continua aplicada; verifique a configuração do servidor.",
+                                            NamedTextColor.RED));
+                                }
                             });
                         } catch (IllegalPluginAccessException ignoredException) {
                             // Plugin disabled before the completion could be scheduled.
@@ -145,7 +155,7 @@ public final class VoiceChatCommand implements CommandExecutor, TabCompleter {
             return actions.stream().filter(value -> value.startsWith(args[0].toLowerCase(Locale.ROOT))).toList();
         }
         if (args.length == 2 && sender.hasPermission("mcraftvoice.moderate")
-                && plugin.isServerModerationAvailable()
+                && plugin.isModerated() && plugin.isServerModerationAvailable()
                 && (args[0].equalsIgnoreCase("mute") || args[0].equalsIgnoreCase("unmute"))) {
             return Bukkit.getOnlinePlayers().stream().map(Player::getName)
                     .filter(name -> name.toLowerCase(Locale.ROOT).startsWith(args[1].toLowerCase(Locale.ROOT)))
