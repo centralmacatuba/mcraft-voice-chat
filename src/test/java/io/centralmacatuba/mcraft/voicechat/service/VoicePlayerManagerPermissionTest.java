@@ -4,11 +4,13 @@ import com.google.gson.JsonObject;
 import io.centralmacatuba.mcraft.voicechat.McraftVoiceChatPlugin;
 import io.centralmacatuba.mcraft.voicechat.protocol.VoiceMessageCodec;
 import org.bukkit.entity.Player;
+import org.bukkit.configuration.file.YamlConfiguration;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockbukkit.mockbukkit.MockBukkit;
 import org.mockbukkit.mockbukkit.ServerMock;
+import java.io.File;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import static org.junit.jupiter.api.Assertions.*;
@@ -62,6 +64,34 @@ class VoicePlayerManagerPermissionTest {
         server.getScheduler().performOneTick();
 
         assertTrue(manager.getActivePlayers().isEmpty());
+    }
+
+    @Test
+    void persistsMonotonicModerationRevisionsBeforeReturning() {
+        VoicePlayerManager manager = new VoicePlayerManager(plugin,
+                (uuid, username, serverId, room, forceMuted) -> CompletableFuture.completedFuture(credentials()));
+        UUID playerId = UUID.randomUUID();
+
+        assertEquals(1L, manager.allocateModerationRevision(playerId));
+        assertEquals(2L, manager.allocateModerationRevision(playerId));
+
+        YamlConfiguration persisted = YamlConfiguration.loadConfiguration(
+                new File(plugin.getDataFolder(), "config.yml"));
+        assertEquals(2L, persisted.getLong("voice-chat.moderation.revisions." + playerId));
+    }
+
+    @Test
+    void persistsLocalMuteMirrorOnlyAfterWritingConfig() throws Exception {
+        VoicePlayerManager manager = new VoicePlayerManager(plugin,
+                (uuid, username, serverId, room, forceMuted) -> CompletableFuture.completedFuture(credentials()));
+        UUID playerId = UUID.randomUUID();
+
+        manager.setForceMuted(playerId, true);
+
+        assertTrue(manager.isForceMuted(playerId));
+        YamlConfiguration persisted = YamlConfiguration.loadConfiguration(
+                new File(plugin.getDataFolder(), "config.yml"));
+        assertTrue(persisted.getStringList("voice-chat.moderation.muted-players").contains(playerId.toString()));
     }
 
     private static VoiceCredentials credentials() {
