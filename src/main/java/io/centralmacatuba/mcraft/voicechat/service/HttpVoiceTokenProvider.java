@@ -135,6 +135,12 @@ public final class HttpVoiceTokenProvider implements VoiceTokenProvider {
 
     static void validateTokenClaims(String token, UUID expectedIdentity, String expectedRoom,
                                     Duration maxLifetime, boolean forceMuted) {
+        validateTokenClaims(token, expectedIdentity, expectedRoom, maxLifetime, forceMuted, Clock.systemUTC());
+    }
+
+    static void validateTokenClaims(String token, UUID expectedIdentity, String expectedRoom,
+                                    Duration maxLifetime, boolean forceMuted, Clock clock) {
+        Objects.requireNonNull(clock, "clock");
         String[] parts = token.split("\\.", -1);
         if (parts.length != 3 || parts[0].isBlank() || parts[1].isBlank() || parts[2].isBlank()) {
             throw new IllegalStateException("LiveKit token is not a signed JWT.");
