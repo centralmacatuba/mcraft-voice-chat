@@ -8,6 +8,7 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
+import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Base64;
@@ -173,7 +174,7 @@ public final class HttpVoiceTokenProvider implements VoiceTokenProvider {
             throw new IllegalStateException("A force-muted participant token must not grant audio publishing.");
         }
 
-        long now = Instant.now().getEpochSecond();
+        long now = clock.instant().getEpochSecond();
         long expiresAt = requiredIntegerDate(claims, "exp");
         // LiveKit Cloud uses nbf as the token-revocation cutoff. Require it rather than
         // silently accepting tokens that cannot participate in that revocation mechanism.
