@@ -69,7 +69,7 @@ Corpo:
 }
 ```
 
-O plugin também envia `Idempotency-Key: <operationId>`. A origem `paper-permission` representa somente a permissão Paper `mcraftvoice.use`. O backend deve mantê-la separada das políticas de moderação, conta e administração: `allowed=true` limpa apenas a negação dessa origem e nunca pode sobrescrever outra negação ativa.
+O plugin também envia `Idempotency-Key: <operationId>`. A origem `paper-permission` representa a elegibilidade atual do jogador para usar o voice chat: o jogador está online neste servidor Paper e possui `mcraftvoice.use`. O plugin envia `allowed=false` tanto quando essa permissão é revogada quanto quando o jogador sai do servidor, e envia `allowed=true` antes de provisionar um token quando um jogador autorizado ativa o voice chat. O backend deve mantê-la separada das políticas de moderação, conta e administração: `allowed=true` limpa apenas a negação dessa origem e nunca pode sobrescrever outra negação ativa.
 
 O backend deve autenticar o servidor Paper e aplicar uma verificação atômica de revisão monotônica no escopo de `(serverIdAutenticado, sala, playerUuid, origem)`. Consulte o ID da operação existente antes de rejeitar uma revisão obsoleta; reenvios idênticos são idempotentes, enquanto a reutilização com payload diferente deve ser rejeitada. Persista duravelmente o estado dessa origem e a revisão aceita antes de retornar sucesso. Uma revisão obsoleta não pode sobrescrever um estado de permissão mais novo.
 
