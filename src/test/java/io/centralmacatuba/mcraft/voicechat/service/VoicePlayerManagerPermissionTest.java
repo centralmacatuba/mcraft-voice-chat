@@ -4,6 +4,7 @@ import com.google.gson.JsonObject;
 import io.centralmacatuba.mcraft.voicechat.McraftVoiceChatPlugin;
 import io.centralmacatuba.mcraft.voicechat.protocol.VoiceMessageCodec;
 import org.bukkit.entity.Player;
+import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -223,6 +224,31 @@ class VoicePlayerManagerPermissionTest {
 
         assertEquals(0, tokenRequests.get());
         assertTrue(manager.getActivePlayers().isEmpty());
+    }
+
+
+    @Test
+    void revokesRemoteAdmissionWhenPlayerQuits() throws Exception {
+        List<Boolean> allowedStates = new ArrayList<>();
+        VoiceAccessProvider accessProvider = (uuid, serverId, room, allowed, revision, operationId) -> {
+            allowedStates.add(allowed);
+            return CompletableFuture.completedFuture(null);
+        };
+        VoicePlayerManager manager = new VoicePlayerManager(plugin,
+                (uuid, username, serverId, room, forceMuted) -> CompletableFuture.completedFuture(credentials()),
+                accessProvider);
+        Player player = server.addPlayer();
+
+        manager.onPluginMessageReceived(VoiceMessageCodec.CHANNEL, player,
+                VoiceMessageCodec.encode("enable", new JsonObject()));
+        server.getScheduler().performOneTick();
+        server.getScheduler().performOneTick();
+        assertEquals(1, manager.getActivePlayers().size());
+
+        manager.onPlayerQuit(new PlayerQuitEvent(player, "quit"));
+
+        assertTrue(manager.getActivePlayers().isEmpty());
+        assertEquals(List.of(true, false), allowedStates);
     }
 
     @Test
