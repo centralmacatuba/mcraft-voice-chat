@@ -171,6 +171,39 @@ class VoicePlayerManagerPermissionTest {
         assertTrue(manager.getActivePlayers().isEmpty());
     }
 
+
+    @Test
+    void permissionLossDuringPendingTokenRequestSendsRemoteDenyAndDiscardsLateToken() throws Exception {
+        List<Boolean> allowedStates = new ArrayList<>();
+        CompletableFuture<VoiceCredentials> tokenResponse = new CompletableFuture<>();
+        AtomicInteger tokenRequests = new AtomicInteger();
+        VoiceAccessProvider accessProvider = (uuid, serverId, room, allowed, revision, operationId) -> {
+            allowedStates.add(allowed);
+            return CompletableFuture.completedFuture(null);
+        };
+        VoicePlayerManager manager = new VoicePlayerManager(plugin,
+                (uuid, username, serverId, room, forceMuted) -> {
+                    tokenRequests.incrementAndGet();
+                    return tokenResponse;
+                }, accessProvider);
+        Player player = server.addPlayer();
+
+        manager.onPluginMessageReceived(VoiceMessageCodec.CHANNEL, player,
+                VoiceMessageCodec.encode("enable", new JsonObject()));
+        server.getScheduler().performOneTick();
+        assertEquals(1, tokenRequests.get());
+        assertEquals(List.of(true), allowedStates);
+
+        player.addAttachment(plugin).setPermission("mcraftvoice.use", false);
+        manager.enforceCurrentPermissions();
+        assertEquals(List.of(true, false), allowedStates);
+
+        tokenResponse.complete(credentials());
+        server.getScheduler().performOneTick();
+        assertTrue(manager.getActivePlayers().isEmpty(),
+                "A token response completing after permission loss must never activate a session.");
+    }
+
     @Test
     void persistsMonotonicAccessControlRevisionsBeforeReturning() {
         VoicePlayerManager manager = new VoicePlayerManager(plugin,
