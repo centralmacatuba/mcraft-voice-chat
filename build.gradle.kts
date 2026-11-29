@@ -157,10 +157,19 @@ tasks.register("verifySecurityDependencyResolution") {
                 }
             }
         }.groupBy({ it.first }, { it.second })
-        expected.forEach { (module, version) ->
-            val actual = resolved[module].orEmpty().distinct()
-            check(actual.isEmpty() || actual == listOf(version)) {
-                "Expected $module to resolve only to $version, found: $actual"
+        configurationsToCheck.forEach { configuration ->
+            val resolvedModules = configuration.incoming.resolutionResult.allComponents
+                .mapNotNull { component ->
+                    component.moduleVersion?.let { module ->
+                        "${module.group}:${module.name}" to module.version
+                    }
+                }.groupBy({ it.first }, { it.second })
+
+            expected.forEach { (module, version) ->
+                val actual = resolvedModules[module].orEmpty().distinct()
+                check(actual == listOf(version)) {
+                    "Expected $module to be present and resolve only to $version in ${configuration.name}, found: $actual"
+                }
             }
         }
     }
