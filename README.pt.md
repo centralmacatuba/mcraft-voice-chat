@@ -41,7 +41,7 @@ O áudio trafega diretamente por WebRTC entre o cliente e o LiveKit. As mensagen
 - Moderação offline para identidades já presentes no cache de jogadores offline do servidor.
 - Fila local que serializa solicitações de moderação por jogador, com revisões monotônicas persistidas, IDs de operação e chaves de idempotência. O backend externo precisa aplicar compare-and-set atômico e rejeitar revisões obsoletas para garantir a ordenação remota (consulte a issue #4).
 - Cálculo de proximidade no mesmo mundo usando uma grade espacial horizontal, com verificação exata da distância 3D e supressão de payloads inalterados.
-- Mensagens de proximidade limitadas: no máximo 128 identidades próximas por ouvinte, com verificação do tamanho do payload e nova tentativa após falha de codificação/envio.
+- Mensagens de proximidade limitadas: no máximo as 128 identidades mais próximas por ouvinte (com desempate pelo UUID), com verificação do tamanho do payload e nova tentativa após falha de codificação/envio.
 - Avisos de pacotes malformados com limite de frequência e leitura limitada das respostas do endpoint de tokens.
 - Comandos `/mcraftvoice status`, `mute <jogador>` e `unmute <jogador>`.
 
