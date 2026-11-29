@@ -20,28 +20,55 @@ plugins {
 if (gradle.startParameter.projectProperties.containsKey("dependencyAudit")) {
     apply(plugin = "org.owasp.dependencycheck")
 
-    // Keep the plugin configuration in this build script. An applied Kotlin script
-    // does not inherit the buildscript classpath used to load the plugin.
-    configure<org.owasp.dependencycheck.gradle.extension.DependencyCheckExtension> {
-        formats = listOf("HTML", "JSON", "SARIF")
-        scanConfigurations = listOf(
-            "compileClasspath",
-            "runtimeClasspath",
-            "testCompileClasspath",
-            "testRuntimeClasspath",
-        )
-        skipTestGroups = false
-        failBuildOnCVSS = 7.0f
-        failOnError = true
-        outputDirectory = layout.buildDirectory.dir("reports/dependency-check").get().asFile
-        suppressionFile = layout.projectDirectory.file("config/dependency-check-suppressions.xml").asFile.absolutePath
-
-        // The key is optional; never place it in source control or print it in logs.
-        System.getenv("NVD_API_KEY")?.takeIf(String::isNotBlank)?.let { key ->
-            nvd {
-                apiKey = key
+    // Configure the applied plugin through its runtime bean API. Avoid a static
+    // DependencyCheckExtension reference: ordinary Gradle invocations do not load
+    // the opt-in plugin onto the Kotlin DSL compilation classpath.
+    fun setDependencyCheckProperty(target: Any, property: String, value: Any) {
+        val setterName = "set" + property.replaceFirstChar { it.uppercase() }
+        val setter = target.javaClass.methods.firstOrNull { method ->
+            if (method.name != setterName || method.parameterCount != 1) {
+                false
+            } else {
+                val parameterType = method.parameterTypes.single()
+                parameterType.isAssignableFrom(value.javaClass) ||
+                    (parameterType == java.lang.Boolean.TYPE && value is Boolean) ||
+                    (parameterType == java.lang.Float.TYPE && value is Float)
             }
-        }
+        } ?: error(
+            "OWASP Dependency-Check configuration is incompatible: " +
+                "${target.javaClass.name} has no compatible $setterName(${value.javaClass.name})"
+        )
+        setter.invoke(target, value)
+    }
+
+    val dependencyCheckExtension = extensions.getByName("dependencyCheck")
+    setDependencyCheckProperty(dependencyCheckExtension, "formats", listOf("HTML", "JSON", "SARIF"))
+    setDependencyCheckProperty(
+        dependencyCheckExtension,
+        "scanConfigurations",
+        listOf("compileClasspath", "runtimeClasspath", "testCompileClasspath", "testRuntimeClasspath"),
+    )
+    setDependencyCheckProperty(dependencyCheckExtension, "skipTestGroups", false)
+    setDependencyCheckProperty(dependencyCheckExtension, "failBuildOnCVSS", 7.0f)
+    setDependencyCheckProperty(dependencyCheckExtension, "failOnError", true)
+    setDependencyCheckProperty(
+        dependencyCheckExtension,
+        "outputDirectory",
+        layout.buildDirectory.dir("reports/dependency-check").get().asFile,
+    )
+    setDependencyCheckProperty(
+        dependencyCheckExtension,
+        "suppressionFile",
+        layout.projectDirectory.file("config/dependency-check-suppressions.xml").asFile.absolutePath,
+    )
+
+    // The key is optional; never place it in source control or print it in logs.
+    System.getenv("NVD_API_KEY")?.takeIf(String::isNotBlank)?.let { key ->
+        val nvdExtension = dependencyCheckExtension.javaClass.methods
+            .firstOrNull { it.name == "getNvd" && it.parameterCount == 0 }
+            ?.invoke(dependencyCheckExtension)
+            ?: error("OWASP Dependency-Check configuration is incompatible: missing NVD extension")
+        setDependencyCheckProperty(nvdExtension, "apiKey", key)
     }
 }
 
