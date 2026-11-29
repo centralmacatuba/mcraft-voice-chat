@@ -281,6 +281,10 @@ public final class VoicePlayerManager implements PluginMessageListener, Listener
             plugin.getLogger().log(Level.SEVERE,
                     "Could not persist remote voice access revision for " + playerId + "; refusing access sync.",
                     exception);
+            if (!allowed && exception.getCause() instanceof IOException) {
+                permissionRetryAfter.put(playerId, System.currentTimeMillis() + FAILURE_COOLDOWN_MILLIS);
+                schedulePermissionRetry(playerId, playerName);
+            }
             if (pendingRequestId != null && Long.valueOf(pendingRequestId).equals(pendingRequests.get(playerId))) {
                 pendingRequests.remove(playerId);
                 failedRequestCooldowns.put(playerId, System.currentTimeMillis() + FAILURE_COOLDOWN_MILLIS);
