@@ -8,7 +8,8 @@ For that reason, do not replace the 1.21.11 dependency with a guessed release co
 
 - `gradle/verification-metadata.xml` verifies the resolved Paper API artifacts and metadata using SHA-256.
 - If Paper republishes the SNAPSHOT metadata or artifact, a clean build must fail verification rather than silently accepting new bytes.
-- Before intentionally updating the Paper API snapshot, resolve it from a clean Gradle cache, inspect the dependency changes, regenerate SHA-256 metadata, and commit the reviewed changes together.
+- Before every release/tag, run a clean build with a fresh Paper API cache so the currently published SNAPSHOT bytes are checked against the committed SHA-256 entries. If verification fails, inspect the newly published Paper metadata/artifact and its dependency changes, regenerate SHA-256 metadata, review the complete diff, and commit the reviewed update before creating the release tag.
+- For an intentional Paper API upgrade, resolve it from a clean Gradle cache, inspect the dependency changes, regenerate SHA-256 metadata, and commit the reviewed changes together.
 - Never use `--write-verification-metadata` as an automatic CI repair or disable verification to bypass a mismatch.
 - Release builds must run from the exact source commit and pass the same verification.
 
