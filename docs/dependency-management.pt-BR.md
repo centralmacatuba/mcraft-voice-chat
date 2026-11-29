@@ -8,7 +8,8 @@ Por isso, não substitua a dependência 1.21.11 por uma coordenada de release pr
 
 - `gradle/verification-metadata.xml` verifica os artefatos e metadados resolvidos da API Paper usando SHA-256.
 - Se o Paper republicar os metadados ou o artefato SNAPSHOT, um build com cache Gradle limpo deve falhar na verificação, em vez de aceitar silenciosamente novos bytes.
-- Antes de atualizar intencionalmente o SNAPSHOT da API Paper, resolva-o com o cache Gradle limpo, inspecione as mudanças nas dependências, regenere os metadados SHA-256 e envie as alterações revisadas juntas.
+- Antes de cada release/tag, execute um build limpo com o cache da API Paper vazio para verificar os bytes do SNAPSHOT atualmente publicado contra as entradas SHA-256 versionadas. Se a verificação falhar, inspecione os novos metadados/artefatos do Paper e as mudanças nas dependências, regenere os metadados SHA-256, revise todo o diff e envie a atualização revisada antes de criar a tag.
+- Para uma atualização intencional da API Paper, resolva a dependência com o cache Gradle limpo, inspecione as mudanças nas dependências, regenere os metadados SHA-256 e envie as alterações revisadas juntas.
 - Nunca use `--write-verification-metadata` como reparo automático na CI nem desative a verificação para contornar uma divergência.
 - Builds de release devem partir do commit exato do código-fonte e passar pela mesma verificação.
 
