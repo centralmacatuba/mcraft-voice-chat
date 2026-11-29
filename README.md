@@ -41,7 +41,7 @@ Audio travels directly over WebRTC between the client and LiveKit. Minecraft plu
 - Offline moderation for player identities already present in the server's offline-player cache.
 - A local per-player moderation queue with durable monotonic revisions, operation IDs, and idempotency keys. The external backend must enforce atomic compare-and-set and reject stale revisions before this ordering guarantee is effective; see [issue #4](https://github.com/centralmacatuba/mcraft-voice-chat/issues/4).
 - Same-world proximity calculation using a horizontal spatial grid, with exact 3D distance checks and changed-payload suppression.
-- Bounded proximity messages: at most 128 nearby identities per listener, with payload-size checks and retry after failed encoding/delivery.
+- Bounded proximity messages: at most the 128 nearest nearby identities per listener (with UUID tie-breaking), with payload-size checks and retry after failed encoding/delivery.
 - Rate-limited malformed-packet warnings and bounded token-provider response parsing.
 - `/mcraftvoice status`, `mute <player>`, and `unmute <player>`.
 
