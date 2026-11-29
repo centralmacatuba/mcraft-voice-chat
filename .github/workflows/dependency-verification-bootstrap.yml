@@ -1,6 +1,9 @@
 name: Dependency Verification Bootstrap
 
 on:
+  push:
+    branches:
+      - feat/dependency-vulnerability-audit
   workflow_dispatch:
 
 permissions:
