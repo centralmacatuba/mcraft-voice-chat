@@ -360,6 +360,27 @@ class VoicePlayerManagerPermissionTest {
     }
 
     @Test
+    void doesNotActivateSessionUntilClientRegistersVoiceChannel() throws Exception {
+        Player player = server.addPlayer();
+        VoicePlayerManager manager = new VoicePlayerManager(plugin,
+                (uuid, username, serverId, room, forceMuted) ->
+                        CompletableFuture.completedFuture(credentials()));
+
+        manager.onPluginMessageReceived(VoiceMessageCodec.CHANNEL, player,
+                VoiceMessageCodec.encode("enable", new JsonObject()));
+        server.getScheduler().performOneTick();
+        assertTrue(manager.getActivePlayers().isEmpty(),
+                "A session must not become active when its config packet cannot be delivered.");
+
+        player.getListeningPluginChannels().add(VoiceMessageCodec.CHANNEL);
+        manager.onPluginMessageReceived(VoiceMessageCodec.CHANNEL, player,
+                VoiceMessageCodec.encode("enable", new JsonObject()));
+        server.getScheduler().performOneTick();
+        assertEquals(1, manager.getActivePlayers().size(),
+                "The client must be able to retry after registering its listening channel.");
+    }
+
+    @Test
     void rejectsOversizedConfigBeforeActivatingVoiceSession() throws Exception {
         Player player = addVoicePlayer();
         player.addAttachment(plugin).setPermission("mcraftvoice.use", true);
