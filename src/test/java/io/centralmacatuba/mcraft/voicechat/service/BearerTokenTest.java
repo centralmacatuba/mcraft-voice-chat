@@ -8,7 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 class BearerTokenTest {
     @Test
     void rejectsLineBreaksAndControlCharactersWithoutEchoingTheCredential() {
-        String invalid = "fixture-secret\\r\\nInjected: value";
+        String invalid = "fixture-secret\r\nInjected: value";
         IllegalArgumentException error = assertThrows(
                 IllegalArgumentException.class, () -> BearerToken.requireValid(invalid));
         assertEquals("The backend bearer token contains invalid characters.", error.getMessage());
