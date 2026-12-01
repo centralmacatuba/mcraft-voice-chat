@@ -28,14 +28,12 @@ public final class HttpVoiceAccessProvider implements VoiceAccessProvider {
                 || endpoint.getHost() == null || endpoint.getUserInfo() != null || endpoint.getFragment() != null) {
             throw new IllegalArgumentException("The access-control endpoint must be a valid HTTPS URL.");
         }
-        if (bearerToken == null || bearerToken.isBlank()) {
-            throw new IllegalArgumentException("The access-control bearer token is missing.");
-        }
+        String validatedBearerToken = BearerToken.requireValid(bearerToken);
         if (requestTimeout == null || requestTimeout.isZero() || requestTimeout.isNegative()) {
             throw new IllegalArgumentException("The access-control request timeout must be positive.");
         }
         this.endpoint = endpoint;
-        this.bearerToken = bearerToken;
+        this.bearerToken = validatedBearerToken;
         this.requestTimeout = requestTimeout;
         this.client = Objects.requireNonNull(client, "client");
     }
