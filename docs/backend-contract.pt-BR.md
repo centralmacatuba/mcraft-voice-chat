@@ -49,6 +49,10 @@ O LiveKit renova os tokens de acesso de clientes conectados; portanto, um client
 
 O plugin decodifica e valida as claims, mas não verifica criptograficamente a assinatura do JWT. A assinatura e sua confiança continuam sob responsabilidade do backend confiável e do LiveKit.
 
+## Proximidade e privacidade de assinaturas
+
+A lista `nearby` enviada pelo plugin Paper é uma orientação de apresentação para o cliente, não uma fronteira de autorização ou privacidade. Um cliente modificado ou malicioso pode ignorar essa lista e tentar assinar o áudio de qualquer participante na mesma sala LiveKit quando seu token concede `canSubscribe=true`. Não considere a filtragem de proximidade deste plugin uma proteção contra escuta não autorizada. Se for necessária privacidade de áudio entre participantes, a integração do backend/LiveKit deverá aplicar permissões de assinatura por participante no servidor e testar se assinaturas não autorizadas são rejeitadas. Essa implementação está fora do escopo atual deste repositório do plugin.
+
 ## Endpoint de controle de acesso
 
 **Requisição:** `POST <voice-chat.access-control.endpoint>`
