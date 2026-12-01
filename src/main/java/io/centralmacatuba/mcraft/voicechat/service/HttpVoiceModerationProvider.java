@@ -27,14 +27,12 @@ public final class HttpVoiceModerationProvider implements VoiceModerationProvide
                 || endpoint.getHost() == null || endpoint.getUserInfo() != null || endpoint.getFragment() != null) {
             throw new IllegalArgumentException("The moderation endpoint must be a valid HTTPS URL.");
         }
-        if (bearerToken == null || bearerToken.isBlank()) {
-            throw new IllegalArgumentException("The moderation bearer token is missing.");
-        }
+        String validatedBearerToken = BearerToken.requireValid(bearerToken);
         if (requestTimeout == null || requestTimeout.isZero() || requestTimeout.isNegative()) {
             throw new IllegalArgumentException("The moderation request timeout must be positive.");
         }
         this.endpoint = endpoint;
-        this.bearerToken = bearerToken;
+        this.bearerToken = validatedBearerToken;
         this.requestTimeout = requestTimeout;
         this.client = Objects.requireNonNull(client, "client");
     }
