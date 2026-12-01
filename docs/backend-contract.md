@@ -85,7 +85,7 @@ The plugin sends `allowed=true` and waits for its 2xx acknowledgement before req
 
 The plugin polls permission changes independently from proximity updates. `voice-chat.access-control.permission-check-interval-ticks` defaults to 20 ticks and is clamped to 1..200 ticks; the observed revocation delay can therefore be up to this interval plus backend processing time. If the access-control endpoint is not configured, only local/pending plugin state is invalidated and remote participant revocation is **not guaranteed**.
 
-The plugin stores this revision counter in the local Paper configuration. As with moderation, one active writer per `serverId` is assumed; multiple active instances sharing a server ID require a shared revision allocator.
+The plugin stores this revision counter in the local Paper configuration. It also keeps a durable local list of possibly granted participants and a pending-denial outbox: a grant is recorded before dispatch, a denial remains queued until a 2xx acknowledgement, and startup replays outstanding denials before new sessions are provisioned. On plugin shutdown/reload, known grants are queued and denial requests are attempted; if the process exits before acknowledgement, startup reconciliation retries them with a higher revision. This is best-effort remote cleanup backed by durable retry, not a guarantee that the backend is reachable during shutdown. As with moderation, one active writer per `serverId` is assumed; multiple active instances sharing a server ID require a shared revision allocator.
 
 ## Moderation endpoint
 
