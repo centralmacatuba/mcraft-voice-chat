@@ -31,6 +31,7 @@ class VoicePlayerManagerPermissionTest {
     void setUp() {
         server = MockBukkit.mock();
         plugin = MockBukkit.load(McraftVoiceChatPlugin.class);
+        server.getMessenger().registerOutgoingPluginChannel(plugin, VoiceMessageCodec.CHANNEL);
     }
 
     @AfterEach
