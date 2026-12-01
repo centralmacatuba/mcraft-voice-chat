@@ -45,15 +45,13 @@ public final class HttpVoiceTokenProvider implements VoiceTokenProvider {
                 || endpoint.getHost() == null || endpoint.getUserInfo() != null || endpoint.getFragment() != null) {
             throw new IllegalArgumentException("The token-provider endpoint must be a valid HTTPS URL.");
         }
-        if (bearerToken == null || bearerToken.isBlank()) {
-            throw new IllegalArgumentException("The token-provider bearer token is missing.");
-        }
+        String validatedBearerToken = BearerToken.requireValid(bearerToken);
         if (requestTimeout == null || requestTimeout.isZero() || requestTimeout.isNegative()
                 || maxTokenLifetime == null || maxTokenLifetime.isZero() || maxTokenLifetime.isNegative()) {
             throw new IllegalArgumentException("Token-provider timeouts must be positive.");
         }
         this.endpoint = endpoint;
-        this.bearerToken = bearerToken;
+        this.bearerToken = validatedBearerToken;
         this.requestTimeout = requestTimeout;
         this.maxTokenLifetime = maxTokenLifetime;
         this.allowInsecureLoopback = allowInsecureLoopback;
@@ -103,8 +101,9 @@ public final class HttpVoiceTokenProvider implements VoiceTokenProvider {
                 validateLiveKitUrl(url, allowInsecureLoopback);
                 validateTokenClaims(token, playerUuid, room, maxTokenLifetime, forceMuted);
                 return new VoiceCredentials(url, responseRoom, token);
+            } catch (CompletionException exception) {
+                throw exception;
             } catch (RuntimeException exception) {
-                if (exception instanceof CompletionException completionException) throw completionException;
                 throw new CompletionException(new IllegalStateException(
                         "Token backend returned an invalid response."));
             }
@@ -119,6 +118,10 @@ public final class HttpVoiceTokenProvider implements VoiceTokenProvider {
         URI uri = URI.create(value);
         String scheme = uri.getScheme() == null ? "" : uri.getScheme().toLowerCase(Locale.ROOT);
         String host = uri.getHost();
+        int port = uri.getPort();
+        if (port < -1 || port > 65_535) {
+            throw new IllegalStateException("LiveKit URL contains an invalid port.");
+        }
         if (uri.getUserInfo() != null || uri.getFragment() != null) {
             throw new IllegalStateException("LiveKit URL must not contain user information or a fragment.");
         }
