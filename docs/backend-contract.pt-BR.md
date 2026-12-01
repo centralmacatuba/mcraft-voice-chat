@@ -85,7 +85,7 @@ O plugin envia `allowed=true` e aguarda a confirmação 2xx antes de solicitar u
 
 O plugin verifica mudanças de permissão independentemente das atualizações de proximidade. `voice-chat.access-control.permission-check-interval-ticks` tem padrão de 20 ticks e é limitado a 1..200 ticks; portanto, o atraso observado da revogação pode chegar a esse intervalo mais o tempo de processamento do backend. Se o endpoint de controle de acesso não estiver configurado, somente o estado local/pendente do plugin será invalidado e a revogação remota do participante **não é garantida**.
 
-O plugin armazena esse contador de revisão na configuração local do Paper. Assim como na moderação, presume-se um único escritor ativo por `serverId`; várias instâncias ativas que compartilham o mesmo ID exigem um alocador de revisões compartilhado.
+O plugin armazena esse contador de revisão na configuração local do Paper. Também mantém uma lista local durável de participantes possivelmente autorizados e uma outbox de negações pendentes: a concessão é registrada antes do envio, a negação permanece enfileirada até uma confirmação 2xx e a inicialização reenvia as negações pendentes antes de provisionar novas sessões. Ao desligar/recarregar o plugin, as concessões conhecidas são enfileiradas e as negações são tentadas; se o processo terminar antes da confirmação, a próxima inicialização as reconcilia com uma revisão maior. Isso oferece limpeza remota com tentativa durável, mas não garante que o backend esteja acessível durante o desligamento. Assim como na moderação, presume-se um único escritor ativo por `serverId`; várias instâncias ativas que compartilham o mesmo ID exigem um alocador de revisões compartilhado.
 
 ## Endpoint de moderação
 
