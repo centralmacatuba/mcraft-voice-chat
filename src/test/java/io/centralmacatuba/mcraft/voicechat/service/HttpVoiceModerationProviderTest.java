@@ -30,7 +30,7 @@ class HttpVoiceModerationProviderTest {
 
     @Test
     void rejectsBearerTokensWithHeaderControlCharactersWithoutEchoingThem() {
-        String invalid = "secret\\r\\nInjected: value";
+        String invalid = "secret\r\nInjected: value";
         IllegalArgumentException error = assertThrows(IllegalArgumentException.class,
                 () -> new HttpVoiceModerationProvider(
                         URI.create("https://backend.example/moderation"), invalid, Duration.ofSeconds(5)));
