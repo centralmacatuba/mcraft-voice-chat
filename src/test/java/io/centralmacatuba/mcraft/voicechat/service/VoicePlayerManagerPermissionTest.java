@@ -10,11 +10,14 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockbukkit.mockbukkit.MockBukkit;
 import org.mockbukkit.mockbukkit.ServerMock;
+import org.mockbukkit.mockbukkit.entity.PlayerMock;
 import java.io.File;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -361,7 +364,7 @@ class VoicePlayerManagerPermissionTest {
 
     @Test
     void doesNotActivateSessionUntilClientRegistersVoiceChannel() throws Exception {
-        Player player = server.addPlayer();
+        Player player = addVoicePlayer(false);
         VoicePlayerManager manager = new VoicePlayerManager(plugin,
                 (uuid, username, serverId, room, forceMuted) ->
                         CompletableFuture.completedFuture(credentials()));
@@ -436,9 +439,21 @@ class VoicePlayerManagerPermissionTest {
                 .contains(playerId.toString()));
     }
 
-    private Player addVoicePlayer() {
-        Player player = server.addPlayer();
-        player.getListeningPluginChannels().add(VoiceMessageCodec.CHANNEL);
+    private PlayerMock addVoicePlayer() {
+        return addVoicePlayer(true);
+    }
+
+    private PlayerMock addVoicePlayer(boolean channelRegistered) {
+        PlayerMock player = new PlayerMock(server, "VoicePlayer-" + UUID.randomUUID()) {
+            private final Set<String> listeningChannels = new HashSet<>();
+
+            @Override
+            public Set<String> getListeningPluginChannels() {
+                return listeningChannels;
+            }
+        };
+        server.addPlayer(player);
+        if (channelRegistered) player.getListeningPluginChannels().add(VoiceMessageCodec.CHANNEL);
         return player;
     }
 
