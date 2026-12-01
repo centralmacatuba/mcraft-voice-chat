@@ -437,7 +437,7 @@ class VoicePlayerManagerPermissionTest {
     }
 
     private Player addVoicePlayer() {
-        Player player = addVoicePlayer();
+        Player player = server.addPlayer();
         player.getListeningPluginChannels().add(VoiceMessageCodec.CHANNEL);
         return player;
     }
