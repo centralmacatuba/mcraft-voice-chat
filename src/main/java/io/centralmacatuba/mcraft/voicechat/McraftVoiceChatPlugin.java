@@ -100,6 +100,8 @@ public class McraftVoiceChatPlugin extends JavaPlugin {
         }
 
         playerManager = new VoicePlayerManager(this, tokenProvider, accessProvider);
+        // Reconcile durable remote grants/denials left by a previous process before accepting new sessions.
+        playerManager.reconcilePendingAccessDenials();
         voiceCommand.setPlayerManager(playerManager);
         proximityService = new VoiceProximityService(this, playerManager);
         getServer().getMessenger().registerIncomingPluginChannel(this, VoiceMessageCodec.CHANNEL, playerManager);
