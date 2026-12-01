@@ -55,7 +55,7 @@ class VoicePlayerManagerPermissionTest {
 
     @Test
     void discardsCredentialsThatCompleteAfterPendingPermissionIsRevoked() throws Exception {
-        Player player = server.addPlayer();
+        Player player = addVoicePlayer();
         CompletableFuture<VoiceCredentials> pending = new CompletableFuture<>();
         VoicePlayerManager manager = new VoicePlayerManager(plugin,
                 (uuid, username, serverId, room, forceMuted) -> pending);
@@ -115,7 +115,7 @@ class VoicePlayerManagerPermissionTest {
                     tokenRequests.incrementAndGet();
                     return CompletableFuture.completedFuture(credentials());
                 }, accessProvider);
-        Player player = server.addPlayer();
+        Player player = addVoicePlayer();
 
         manager.onPluginMessageReceived(VoiceMessageCodec.CHANNEL, player,
                 VoiceMessageCodec.encode("enable", new JsonObject()));
@@ -153,7 +153,7 @@ class VoicePlayerManagerPermissionTest {
                     tokenRequests.incrementAndGet();
                     return CompletableFuture.completedFuture(credentials());
                 }, accessProvider);
-        Player player = server.addPlayer();
+        Player player = addVoicePlayer();
 
         manager.onPluginMessageReceived(VoiceMessageCodec.CHANNEL, player,
                 VoiceMessageCodec.encode("enable", new JsonObject()));
@@ -188,7 +188,7 @@ class VoicePlayerManagerPermissionTest {
                     tokenRequests.incrementAndGet();
                     return tokenResponse;
                 }, accessProvider);
-        Player player = server.addPlayer();
+        Player player = addVoicePlayer();
 
         manager.onPluginMessageReceived(VoiceMessageCodec.CHANNEL, player,
                 VoiceMessageCodec.encode("enable", new JsonObject()));
@@ -217,7 +217,7 @@ class VoicePlayerManagerPermissionTest {
                     tokenRequests.incrementAndGet();
                     return CompletableFuture.completedFuture(credentials());
                 }, accessProvider);
-        Player player = server.addPlayer();
+        Player player = addVoicePlayer();
 
         manager.onPluginMessageReceived(VoiceMessageCodec.CHANNEL, player,
                 VoiceMessageCodec.encode("enable", new JsonObject()));
@@ -238,7 +238,7 @@ class VoicePlayerManagerPermissionTest {
         VoicePlayerManager manager = new VoicePlayerManager(plugin,
                 (uuid, username, serverId, room, forceMuted) -> CompletableFuture.completedFuture(credentials()),
                 accessProvider);
-        Player player = server.addPlayer();
+        Player player = addVoicePlayer();
 
         manager.onPluginMessageReceived(VoiceMessageCodec.CHANNEL, player,
                 VoiceMessageCodec.encode("enable", new JsonObject()));
@@ -264,7 +264,7 @@ class VoicePlayerManagerPermissionTest {
         VoicePlayerManager manager = new VoicePlayerManager(plugin,
                 (uuid, username, serverId, room, forceMuted) -> CompletableFuture.completedFuture(credentials()),
                 accessProvider);
-        Player player = server.addPlayer();
+        Player player = addVoicePlayer();
 
         manager.onPluginMessageReceived(VoiceMessageCodec.CHANNEL, player,
                 VoiceMessageCodec.encode("enable", new JsonObject()));
@@ -313,7 +313,7 @@ class VoicePlayerManagerPermissionTest {
                     tokenRequests.incrementAndGet();
                     return CompletableFuture.completedFuture(credentials());
                 }, accessProvider);
-        Player player = server.addPlayer();
+        Player player = addVoicePlayer();
         org.bukkit.permissions.PermissionAttachment attachment = player.addAttachment(plugin);
 
         manager.onPluginMessageReceived(VoiceMessageCodec.CHANNEL, player,
@@ -361,7 +361,7 @@ class VoicePlayerManagerPermissionTest {
 
     @Test
     void rejectsOversizedConfigBeforeActivatingVoiceSession() throws Exception {
-        Player player = server.addPlayer();
+        Player player = addVoicePlayer();
         player.addAttachment(plugin).setPermission("mcraftvoice.use", true);
         VoicePlayerManager manager = new VoicePlayerManager(plugin,
                 (uuid, username, serverId, room, forceMuted) ->
@@ -416,7 +416,7 @@ class VoicePlayerManagerPermissionTest {
     }
 
     private Player addVoicePlayer() {
-        Player player = server.addPlayer();
+        Player player = addVoicePlayer();
         player.getListeningPluginChannels().add(VoiceMessageCodec.CHANNEL);
         return player;
     }
