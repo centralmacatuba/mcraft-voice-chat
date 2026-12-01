@@ -49,6 +49,10 @@ LiveKit refreshes access tokens for connected clients, so an active client may h
 
 The plugin decodes and validates claims but does not cryptographically verify the JWT signature. Signing and signature trust remain the responsibility of the trusted backend and LiveKit.
 
+## Proximity and subscription privacy
+
+The `nearby` list sent by the Paper plugin is client-side presentation guidance, not an authorization or privacy boundary. A modified or malicious client can ignore the list and attempt to subscribe to any participant in the same LiveKit room when its token grants `canSubscribe=true`. Do not treat proximity filtering in this plugin as protection against eavesdropping. If participant-to-participant audio privacy is required, the backend/LiveKit integration must enforce per-participant track subscription permissions server-side and test that unauthorized subscriptions are rejected. That enforcement is outside this plugin repository's current scope.
+
 ## Access-control endpoint
 
 **Request:** `POST <voice-chat.access-control.endpoint>`
