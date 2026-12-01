@@ -2,6 +2,7 @@ voice-chat:
   enabled: true
   token-provider:
     endpoint: ""
+    # Environment-variable name only; never place the bearer credential in this YAML file.
     bearer-token-env: "MCRAFT_VOICE_BACKEND_TOKEN"
     request-timeout-seconds: 10
     max-token-lifetime-seconds: 600
