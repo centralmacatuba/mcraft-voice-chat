@@ -69,6 +69,18 @@ class HttpVoiceTokenProviderUrlTest {
     }
 
     @Test
+    void acceptsMissingAndValidPorts() {
+        assertDoesNotThrow(() -> HttpVoiceTokenProvider.validateLiveKitUrl("wss://livekit.example.net"));
+        assertDoesNotThrow(() -> HttpVoiceTokenProvider.validateLiveKitUrl("wss://livekit.example.net:7880"));
+    }
+
+    @Test
+    void rejectsPortAboveMaximum() {
+        assertThrows(IllegalStateException.class,
+                () -> HttpVoiceTokenProvider.validateLiveKitUrl("wss://livekit.example.net:65536"));
+    }
+
+    @Test
     void rejectsUrlWithFragment() {
         assertThrows(IllegalStateException.class,
                 () -> HttpVoiceTokenProvider.validateLiveKitUrl("wss://livekit.example.net/#fragment"));
