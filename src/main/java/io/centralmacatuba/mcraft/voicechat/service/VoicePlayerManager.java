@@ -213,6 +213,10 @@ public final class VoicePlayerManager implements PluginMessageListener, Listener
                     "Voice session config exceeds the client protocol limits for " + playerName, exception);
             return;
         }
+        if (!onlinePlayer.getListeningPluginChannels().contains(VoiceMessageCodec.CHANNEL)) {
+            requestCooldowns.remove(playerId);
+            return;
+        }
         failedRequestCooldowns.remove(playerId);
         if (!sendEncoded(onlinePlayer, configPacket)) {
             failedRequestCooldowns.put(playerId, System.currentTimeMillis() + FAILURE_COOLDOWN_MILLIS);
@@ -484,7 +488,7 @@ public final class VoicePlayerManager implements PluginMessageListener, Listener
                 // Cache only after encoding and delivery succeed; failed sends remain retryable.
                 lastNearbyPayloads.put(player.getUniqueId(), boundedSerialized);
             }
-            return;
+            break;
         }
     }
 
