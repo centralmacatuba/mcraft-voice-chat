@@ -18,13 +18,16 @@ import org.bukkit.plugin.messaging.PluginMessageListener;
 import java.io.File;
 import java.io.IOException;
 import java.nio.file.AtomicMoveNotSupportedException;
+import java.nio.channels.FileChannel;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -37,6 +40,8 @@ public final class VoicePlayerManager implements PluginMessageListener, Listener
     private static final long REQUEST_COOLDOWN_MILLIS = 1_500L;
     private static final long MALFORMED_LOG_INTERVAL_MILLIS = 30_000L;
     private static final int MAX_NEARBY_PLAYERS = 128;
+    private static final String REMOTE_ALLOWED_PLAYERS_PATH = "voice-chat.access-control.remote-allowed-players";
+    private static final String PENDING_DENIALS_PATH = "voice-chat.access-control.pending-denials";
     private final McraftVoiceChatPlugin plugin;
     private final VoiceTokenProvider tokenProvider;
     private final VoiceAccessProvider accessProvider;
@@ -209,9 +214,12 @@ public final class VoicePlayerManager implements PluginMessageListener, Listener
             return;
         }
         failedRequestCooldowns.remove(playerId);
+        if (!sendEncoded(onlinePlayer, configPacket)) {
+            failedRequestCooldowns.put(playerId, System.currentTimeMillis() + FAILURE_COOLDOWN_MILLIS);
+            return;
+        }
         activePlayers.put(playerId, onlinePlayer);
         lastNearbyPayloads.remove(playerId);
-        sendEncoded(onlinePlayer, configPacket);
     }
 
     private JsonObject createClientConfig(Player player, VoiceCredentials credentials) {
@@ -307,6 +315,24 @@ public final class VoicePlayerManager implements PluginMessageListener, Listener
             return;
         }
 
+        try {
+            // Persist an outbox marker before dispatch. A restart can then reconcile an interrupted grant/denial.
+            persistRemoteAccessMarkers(playerId, allowed, false);
+        } catch (IOException exception) {
+            plugin.getLogger().log(Level.SEVERE,
+                    "Could not persist remote voice access recovery state for " + playerId + "; refusing access sync.",
+                    exception);
+            if (!allowed) {
+                permissionRetryAfter.put(playerId, System.currentTimeMillis() + FAILURE_COOLDOWN_MILLIS);
+                schedulePermissionRetry(playerId, playerName);
+            }
+            if (pendingRequestId != null && Long.valueOf(pendingRequestId).equals(pendingRequests.get(playerId))) {
+                pendingRequests.remove(playerId);
+                failedRequestCooldowns.put(playerId, System.currentTimeMillis() + FAILURE_COOLDOWN_MILLIS);
+            }
+            return;
+        }
+
         UUID operationId = UUID.randomUUID();
         // A dispatched change makes the previous acknowledgement stale until this revision succeeds.
         remotePermissionStates.remove(playerId);
@@ -357,6 +383,19 @@ public final class VoicePlayerManager implements PluginMessageListener, Listener
             return;
         }
 
+        try {
+            // Keep a durable record of possible remote grants; clear it only after a confirmed denial.
+            persistRemoteAccessMarkers(playerId, allowed, true);
+        } catch (IOException exception) {
+            plugin.getLogger().log(Level.SEVERE,
+                    "Could not persist remote voice access acknowledgement for " + playerId + ".", exception);
+            if (!allowed) {
+                permissionRetryAfter.put(playerId, System.currentTimeMillis() + FAILURE_COOLDOWN_MILLIS);
+                schedulePermissionRetry(playerId, playerName);
+                return;
+            }
+            // The pre-dispatch grant marker remains durable, so startup reconciliation is still safe.
+        }
         Player currentlyOnline = Bukkit.getPlayer(playerId);
         if (allowed || (currentlyOnline != null && currentlyOnline.isOnline())) {
             remotePermissionStates.put(playerId, allowed);
@@ -528,17 +567,115 @@ public final class VoicePlayerManager implements PluginMessageListener, Listener
         Path temporary = Files.createTempFile(directory, "config-", ".yml.tmp");
         try {
             plugin.getConfig().save(temporary.toFile());
+            try (FileChannel file = FileChannel.open(temporary, StandardOpenOption.WRITE)) {
+                file.force(true);
+            }
             try {
                 Files.move(temporary, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
             } catch (AtomicMoveNotSupportedException exception) {
                 Files.move(temporary, target, StandardCopyOption.REPLACE_EXISTING);
+            }
+            // Persist the directory entry as well as file contents before a revision is dispatched.
+            try (FileChannel directoryChannel = FileChannel.open(directory, StandardOpenOption.READ)) {
+                directoryChannel.force(true);
+            } catch (UnsupportedOperationException exception) {
+                throw new IOException("The data directory does not support durable directory sync.", exception);
             }
         } finally {
             Files.deleteIfExists(temporary);
         }
     }
 
+    private Set<UUID> readPersistedPlayerIds(String path) {
+        Set<UUID> playerIds = new LinkedHashSet<>();
+        for (String value : plugin.getConfig().getStringList(path)) {
+            try {
+                playerIds.add(UUID.fromString(value));
+            } catch (IllegalArgumentException exception) {
+                plugin.getLogger().warning("Ignoring an invalid UUID in persisted voice access recovery state.");
+            }
+        }
+        return playerIds;
+    }
+
+    private void persistRemoteAccessMarkers(UUID playerId, boolean allowed, boolean acknowledged)
+            throws IOException {
+        List<String> previousAllowed = new ArrayList<>(
+                plugin.getConfig().getStringList(REMOTE_ALLOWED_PLAYERS_PATH));
+        List<String> previousDenials = new ArrayList<>(
+                plugin.getConfig().getStringList(PENDING_DENIALS_PATH));
+        Set<UUID> allowedPlayers = readPersistedPlayerIds(REMOTE_ALLOWED_PLAYERS_PATH);
+        Set<UUID> pendingDenials = readPersistedPlayerIds(PENDING_DENIALS_PATH);
+
+        if (allowed) {
+            allowedPlayers.add(playerId);
+            if (acknowledged) pendingDenials.remove(playerId);
+        } else if (acknowledged) {
+            allowedPlayers.remove(playerId);
+            pendingDenials.remove(playerId);
+        } else {
+            pendingDenials.add(playerId);
+        }
+
+        plugin.getConfig().set(REMOTE_ALLOWED_PLAYERS_PATH,
+                allowedPlayers.stream().map(UUID::toString).sorted().toList());
+        plugin.getConfig().set(PENDING_DENIALS_PATH,
+                pendingDenials.stream().map(UUID::toString).sorted().toList());
+        try {
+            saveConfigAtomically();
+        } catch (IOException exception) {
+            plugin.getConfig().set(REMOTE_ALLOWED_PLAYERS_PATH, previousAllowed);
+            plugin.getConfig().set(PENDING_DENIALS_PATH, previousDenials);
+            throw exception;
+        }
+    }
+
+    /** Reconcile possible remote grants left by a previous process before new sessions are provisioned. */
+    public void reconcilePendingAccessDenials() {
+        if (accessProvider == null) return;
+        Set<UUID> playersToDeny = readPersistedPlayerIds(REMOTE_ALLOWED_PLAYERS_PATH);
+        playersToDeny.addAll(readPersistedPlayerIds(PENDING_DENIALS_PATH));
+        for (UUID playerId : playersToDeny) {
+            syncPermissionState(playerId, false, null, playerId.toString(), false);
+        }
+    }
+
+    private void queueShutdownDenials() {
+        if (accessProvider == null) return;
+        Set<UUID> playersToDeny = readPersistedPlayerIds(REMOTE_ALLOWED_PLAYERS_PATH);
+        playersToDeny.addAll(readPersistedPlayerIds(PENDING_DENIALS_PATH));
+        playersToDeny.addAll(activePlayers.keySet());
+        for (Map.Entry<UUID, Boolean> entry : pendingPermissionStates.entrySet()) {
+            if (Boolean.TRUE.equals(entry.getValue())) playersToDeny.add(entry.getKey());
+        }
+
+        for (UUID playerId : playersToDeny) {
+            try {
+                long revision = allocateAccessRevision(playerId);
+                persistRemoteAccessMarkers(playerId, false, false);
+                java.util.concurrent.CompletableFuture<Void> request = accessProvider.setPermissionAllowed(
+                        playerId, plugin.getServerId(), plugin.getRoomName(), false, revision, UUID.randomUUID());
+                if (request == null) {
+                    plugin.getLogger().warning("Shutdown voice access denial returned no future for " + playerId + ".");
+                } else {
+                    request.whenComplete((ignored, error) -> {
+                        if (error != null) {
+                            plugin.getLogger().log(Level.WARNING,
+                                    "Shutdown voice access denial was not confirmed for " + playerId
+                                            + "; it will be retried at next startup.", error);
+                        }
+                    });
+                }
+            } catch (RuntimeException | IOException exception) {
+                plugin.getLogger().log(Level.WARNING,
+                        "Could not queue shutdown voice access denial for " + playerId
+                                + "; it will be reconciled at next startup.", exception);
+            }
+        }
+    }
+
     public void shutdown() {
+        queueShutdownDenials();
         activePlayers.clear();
         pendingRequests.clear();
         failedRequestCooldowns.clear();
@@ -563,7 +700,12 @@ public final class VoicePlayerManager implements PluginMessageListener, Listener
 
     private boolean sendEncoded(Player player, byte[] encoded) {
         if (!player.isOnline() || !player.getListeningPluginChannels().contains(VoiceMessageCodec.CHANNEL)) return false;
-        player.sendPluginMessage(plugin, VoiceMessageCodec.CHANNEL, encoded);
-        return true;
+        try {
+            player.sendPluginMessage(plugin, VoiceMessageCodec.CHANNEL, encoded);
+            return true;
+        } catch (IllegalArgumentException | IllegalStateException exception) {
+            plugin.getLogger().warning("Could not deliver voice protocol message to " + player.getUniqueId() + ".");
+            return false;
+        }
     }
 }
