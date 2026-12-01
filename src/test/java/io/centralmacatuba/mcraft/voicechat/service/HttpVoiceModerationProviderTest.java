@@ -29,6 +29,22 @@ class HttpVoiceModerationProviderTest {
     }
 
     @Test
+    void rejectsBearerTokensWithHeaderControlCharactersWithoutEchoingThem() {
+        String invalid = "secret\\r\\nInjected: value";
+        IllegalArgumentException error = assertThrows(IllegalArgumentException.class,
+                () -> new HttpVoiceModerationProvider(
+                        URI.create("https://backend.example/moderation"), invalid, Duration.ofSeconds(5)));
+        assertFalse(error.getMessage().contains("secret"));
+        assertFalse(error.getMessage().contains("Injected"));
+    }
+
+    @Test
+    void acceptsRfc6750BearerTokenCharacters() {
+        assertDoesNotThrow(() -> new HttpVoiceModerationProvider(
+                URI.create("https://backend.example/moderation"), "abc-._~+/==", Duration.ofSeconds(5)));
+    }
+
+    @Test
     void rejectsNonPositiveTimeout() {
         assertThrows(IllegalArgumentException.class, () -> new HttpVoiceModerationProvider(
                 URI.create("https://backend.example/moderation"), "secret", Duration.ZERO));
