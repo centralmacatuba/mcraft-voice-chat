@@ -37,7 +37,7 @@ class VoicePlayerManagerPermissionTest {
 
     @Test
     void removesAnActiveSessionWhenUsePermissionIsRevoked() throws Exception {
-        Player player = server.addPlayer();
+        Player player = addVoicePlayer();
         VoicePlayerManager manager = new VoicePlayerManager(plugin,
                 (uuid, username, serverId, room, forceMuted) ->
                         CompletableFuture.completedFuture(credentials()));
@@ -374,6 +374,51 @@ class VoicePlayerManagerPermissionTest {
 
         assertTrue(manager.getActivePlayers().isEmpty(),
                 "A config that cannot fit the protocol frame must never create an active session.");
+    }
+
+    @Test
+    void queuesShutdownDenialsAndReconcilesThemOnNextStartup() throws Exception {
+        UUID playerId = UUID.randomUUID();
+        plugin.getConfig().set("voice-chat.access-control.remote-allowed-players", List.of(playerId.toString()));
+        plugin.saveConfig();
+        List<Boolean> sentStates = new ArrayList<>();
+        VoiceAccessProvider accessProvider = (uuid, serverId, room, allowed, revision, operationId) -> {
+            assertEquals(playerId, uuid);
+            sentStates.add(allowed);
+            return CompletableFuture.completedFuture(null);
+        };
+
+        VoicePlayerManager shuttingDown = new VoicePlayerManager(plugin,
+                (uuid, username, serverId, room, forceMuted) -> CompletableFuture.completedFuture(credentials()),
+                accessProvider);
+        shuttingDown.shutdown();
+
+        assertEquals(List.of(false), sentStates, "Shutdown must attempt to deny any previously granted participant.");
+        YamlConfiguration afterShutdown = YamlConfiguration.loadConfiguration(
+                new File(plugin.getDataFolder(), "config.yml"));
+        assertTrue(afterShutdown.getStringList("voice-chat.access-control.pending-denials")
+                .contains(playerId.toString()), "The denial outbox must survive process shutdown.");
+
+        VoicePlayerManager restarted = new VoicePlayerManager(plugin,
+                (uuid, username, serverId, room, forceMuted) -> CompletableFuture.completedFuture(credentials()),
+                accessProvider);
+        restarted.reconcilePendingAccessDenials();
+        assertEquals(List.of(false, false), sentStates,
+                "Startup must retry a persisted denial even if the shutdown request may have succeeded.");
+        server.getScheduler().performOneTick();
+
+        YamlConfiguration afterReconciliation = YamlConfiguration.loadConfiguration(
+                new File(plugin.getDataFolder(), "config.yml"));
+        assertFalse(afterReconciliation.getStringList("voice-chat.access-control.pending-denials")
+                .contains(playerId.toString()));
+        assertFalse(afterReconciliation.getStringList("voice-chat.access-control.remote-allowed-players")
+                .contains(playerId.toString()));
+    }
+
+    private Player addVoicePlayer() {
+        Player player = server.addPlayer();
+        player.getListeningPluginChannels().add(VoiceMessageCodec.CHANNEL);
+        return player;
     }
 
     private static VoiceCredentials credentials() {
