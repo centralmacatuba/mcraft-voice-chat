@@ -61,6 +61,25 @@ class VoiceMessageCodecTest {
     }
 
     @Test
+    void rejectsJsonNestedBeyondDefensiveDepthLimit() throws IOException {
+        String nested = "{}";
+        for (int i = 0; i < 65; i++) nested = "{\"nested\":" + nested + "}";
+        byte[] packet = VoiceMessageCodec.encode("enable", new JsonObject() {{
+            addProperty("unused", "placeholder");
+        }});
+        // Replace the encoded empty JSON pstring with the deeply nested payload.
+        byte[] nestedBytes = nested.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        java.io.ByteArrayOutputStream bytes = new java.io.ByteArrayOutputStream();
+        try (java.io.DataOutputStream output = new java.io.DataOutputStream(bytes)) {
+            output.writeShort(6);
+            output.write("enable".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            output.writeShort(nestedBytes.length);
+            output.write(nestedBytes);
+        }
+        assertThrows(IOException.class, () -> VoiceMessageCodec.decode(bytes.toByteArray()));
+    }
+
+    @Test
     void rejectsEmptyAction() {
         byte[] packet = new byte[]{0, 0, 0, 2, '{', '}'};
         assertThrows(IOException.class, () -> VoiceMessageCodec.decode(packet));
