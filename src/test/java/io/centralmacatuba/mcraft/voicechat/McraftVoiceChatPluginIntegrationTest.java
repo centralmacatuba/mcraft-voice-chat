@@ -47,9 +47,10 @@ class McraftVoiceChatPluginIntegrationTest {
     @Test
     void disablesPluginWhenConfiguredAccessControlEndpointIsInvalid() {
         plugin.getConfig().set("voice-chat.token-provider.endpoint", "https://token.example/session");
-        // PATH is supplied by the Java runtime on supported CI and developer environments;
-        // the test uses it only as a synthetic non-secret value while validating the bad URI.
-        plugin.getConfig().set("voice-chat.token-provider.bearer-token-env", "PATH");
+        // Select a harmless existing environment value accepted by the Bearer header validator;
+        // this keeps the test independent of GitHub-specific environment variables.
+        plugin.getConfig().set("voice-chat.token-provider.bearer-token-env",
+                validBearerTokenEnvironmentVariable());
         plugin.getConfig().set("voice-chat.access-control.endpoint", "http://backend.example/access");
 
         plugin.onEnable();
@@ -61,7 +62,8 @@ class McraftVoiceChatPluginIntegrationTest {
     @Test
     void keepsRemoteAccessRecoveryEnabledWhenTokenProviderConfigurationIsInvalid() {
         plugin.getConfig().set("voice-chat.token-provider.endpoint", "http://token.example/session");
-        plugin.getConfig().set("voice-chat.token-provider.bearer-token-env", "PATH");
+        plugin.getConfig().set("voice-chat.token-provider.bearer-token-env",
+                validBearerTokenEnvironmentVariable());
         plugin.getConfig().set("voice-chat.access-control.endpoint", "https://backend.example/access");
 
         plugin.onEnable();
@@ -83,6 +85,15 @@ class McraftVoiceChatPluginIntegrationTest {
 
         assertFalse(plugin.isEnabled(),
                 "A configured access-control endpoint without credentials must fail closed.");
+    }
+
+    private static String validBearerTokenEnvironmentVariable() {
+        return System.getenv().entrySet().stream()
+                .filter(entry -> entry.getValue() != null
+                        && entry.getValue().matches("[A-Za-z0-9\\-._~+/]+=*"))
+                .map(java.util.Map.Entry::getKey)
+                .findFirst()
+                .orElseThrow(() -> new AssertionError("A safe synthetic environment value is required."));
     }
 
     @Test
