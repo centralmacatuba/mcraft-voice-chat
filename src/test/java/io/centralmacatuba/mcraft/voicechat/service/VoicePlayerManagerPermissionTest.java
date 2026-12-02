@@ -184,8 +184,12 @@ class VoicePlayerManagerPermissionTest {
 
         manager.reconcilePendingModerationOperations();
         server.getScheduler().performOneTick();
+        assertEquals(1, attempts.size());
         assertTrue(manager.isForceMuted(playerId));
-        for (int tick = 0; tick < 110; tick++) server.getScheduler().performOneTick();
+
+        // Simulate the durable replay path after an uncertain first response.
+        manager.reconcilePendingModerationOperations();
+        server.getScheduler().performOneTick();
 
         assertEquals(2, attempts.size());
         assertEquals(operation, attempts.get(0));
