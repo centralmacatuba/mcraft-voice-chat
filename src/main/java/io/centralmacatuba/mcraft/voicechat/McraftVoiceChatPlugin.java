@@ -49,6 +49,31 @@ public class McraftVoiceChatPlugin extends JavaPlugin {
         long maxTokenLifetimeSeconds = boundedLong(
                 "voice-chat.token-provider.max-token-lifetime-seconds", 600, 60, 600);
 
+        // Initialize remote access recovery before checking whether token provisioning is usable.
+        // A broken/disabled voice-token service must not prevent persisted remote grants from being revoked.
+        String accessEndpoint = configuredString("voice-chat.access-control.endpoint", "");
+        if (!accessEndpoint.isBlank() && backendToken != null && !backendToken.isBlank()) {
+            try {
+                accessProvider = new HttpVoiceAccessProvider(
+                        URI.create(accessEndpoint), backendToken, Duration.ofSeconds(timeoutSeconds));
+            } catch (IllegalArgumentException exception) {
+                getLogger().severe("Invalid remote voice access-control configuration; verify the HTTPS endpoint and backend token.");
+                getServer().getPluginManager().disablePlugin(this);
+                return;
+            }
+        } else if (!accessEndpoint.isBlank()) {
+            getLogger().severe("Remote voice access recovery is pending: configure a valid "
+                    + tokenEnvironmentVariable + " environment variable before enabling access control.");
+        } else {
+            getLogger().warning("Remote voice participant revocation is unavailable until voice-chat.access-control.endpoint is configured.");
+        }
+
+        if (accessProvider != null) {
+            playerManager = new VoicePlayerManager(this, null, accessProvider);
+            playerManager.reconcilePendingAccessDenials();
+            voiceCommand.setPlayerManager(playerManager);
+        }
+
         if (!voiceChatEnabled) {
             getLogger().info("Voice chat is disabled by configuration; /mcraftvoice status remains available.");
             return;
@@ -73,20 +98,6 @@ public class McraftVoiceChatPlugin extends JavaPlugin {
             return;
         }
 
-        String accessEndpoint = configuredString("voice-chat.access-control.endpoint", "");
-        if (!accessEndpoint.isBlank()) {
-            try {
-                accessProvider = new HttpVoiceAccessProvider(
-                        URI.create(accessEndpoint), backendToken, Duration.ofSeconds(timeoutSeconds));
-            } catch (IllegalArgumentException exception) {
-                getLogger().severe("Invalid remote voice access-control configuration; verify the HTTPS endpoint and timeout settings.");
-                getServer().getPluginManager().disablePlugin(this);
-                return;
-            }
-        } else {
-            getLogger().warning("Remote voice participant revocation is unavailable until voice-chat.access-control.endpoint is configured.");
-        }
-
         String moderationEndpoint = configuredString("voice-chat.moderation.endpoint", "");
         if (!moderationEndpoint.isBlank()) {
             try {
@@ -99,10 +110,12 @@ public class McraftVoiceChatPlugin extends JavaPlugin {
             getLogger().warning("Moderation commands are disabled until voice-chat.moderation.endpoint is configured.");
         }
 
-        playerManager = new VoicePlayerManager(this, tokenProvider, accessProvider);
-        // Reconcile durable remote grants/denials left by a previous process before accepting new sessions.
-        playerManager.reconcilePendingAccessDenials();
-        voiceCommand.setPlayerManager(playerManager);
+        if (playerManager == null) {
+            playerManager = new VoicePlayerManager(this, tokenProvider, accessProvider);
+            voiceCommand.setPlayerManager(playerManager);
+        } else {
+            playerManager.setTokenProvider(tokenProvider);
+        }
         proximityService = new VoiceProximityService(this, playerManager);
         getServer().getMessenger().registerIncomingPluginChannel(this, VoiceMessageCodec.CHANNEL, playerManager);
         getServer().getMessenger().registerOutgoingPluginChannel(this, VoiceMessageCodec.CHANNEL);
@@ -166,7 +179,7 @@ public class McraftVoiceChatPlugin extends JavaPlugin {
 
     /** True when the local plugin configuration and token provider are initialized; this does not probe backend health. */
     public boolean isVoiceChatConfigured() {
-        return voiceChatEnabled && playerManager != null;
+        return voiceChatEnabled && tokenProvider != null && playerManager != null;
     }
 
     /** @deprecated Use {@link #isVoiceChatConfigured()}; backend reachability is checked when a session is requested. */
