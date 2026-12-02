@@ -21,9 +21,9 @@ concurrency:
 
 jobs:
   audit:
-    # Never execute PR-controlled Gradle code in a job that can access repository secrets.
-    # Full authenticated scans run only on trusted pushes, schedules, or explicit manual dispatch.
-    if: github.event_name != 'pull_request'
+    # Never expose the NVD key to PR-controlled Gradle code. Manual runs are restricted
+    # to the protected principal branch for the same reason.
+    if: github.event_name != 'pull_request' && (github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/principal')
     name: OWASP Dependency-Check (Java 21)
     runs-on: ubuntu-latest
     timeout-minutes: 60
@@ -51,6 +51,8 @@ jobs:
             dependency-check-data
 
       - name: Run dependency vulnerability audit
+        env:
+          NVD_API_KEY: ${{ secrets.NVD_API_KEY }}
         run: ./gradlew --no-daemon --warning-mode all -PdependencyAudit dependencyCheckAnalyze
 
       - name: Upload SARIF to GitHub Code Scanning
