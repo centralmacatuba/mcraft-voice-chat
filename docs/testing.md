@@ -97,7 +97,7 @@ These checks require the access-control endpoint described in the backend contra
 - Replay an existing `operationId` after a newer revision has been accepted; ensure idempotency lookup does not return 2xx until the latest effective state has been reconciled, or returns non-2xx if it cannot confirm that state.
 - Submit moderation requests for two different UUIDs; verify they are not unnecessarily serialized with each other.
 - Change mute state while token issuance is pending; verify that the plugin discards credentials with stale publish permissions and requests a fresh token.
-- Make the moderation endpoint return non-2xx or time out; verify that the plugin does not change its local mute state or report success.
+- Make the moderation endpoint return non-2xx or time out; verify that the plugin reports no success and keeps the conservative local deny in place. For a mute, the local deny remains active while the durable operation is retried; for an unmute, the existing deny remains until backend confirmation.
 
 ## Invalid responses and security
 
