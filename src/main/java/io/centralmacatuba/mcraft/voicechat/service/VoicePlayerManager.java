@@ -69,6 +69,10 @@ public final class VoicePlayerManager implements PluginMessageListener, Listener
             "voice-chat.access-control.legacy-remote-allowed-player-ids";
     private static final String LEGACY_PENDING_DENIALS_PATH =
             "voice-chat.access-control.legacy-pending-denial-player-ids";
+    private static final String LEGACY_REMOTE_ALLOWED_SOURCE_PATH =
+            "voice-chat.access-control.remote-allowed-players";
+    private static final String LEGACY_PENDING_DENIALS_SOURCE_PATH =
+            "voice-chat.access-control.pending-denials";
     private static final String PENDING_MODERATION_OPERATIONS_PATH = "voice-chat.moderation.pending-operations";
     private final McraftVoiceChatPlugin plugin;
     private VoiceTokenProvider tokenProvider;
@@ -905,11 +909,11 @@ public final class VoicePlayerManager implements PluginMessageListener, Listener
 
         // UUID-only access markers cannot reveal their original server/room. Preserve them separately;
         // reconciliation performs a best-effort denial in the current scope but never discards the ambiguity.
-        migrateLegacyAccessIds(REMOTE_ALLOWED_PLAYERS_PATH, LEGACY_REMOTE_ALLOWED_PLAYERS_PATH);
-        migrateLegacyAccessIds(PENDING_DENIALS_PATH, LEGACY_PENDING_DENIALS_PATH);
-        if (stateConfig.contains(REMOTE_ALLOWED_PLAYERS_PATH) || stateConfig.contains(PENDING_DENIALS_PATH)) {
-            stateConfig.set(REMOTE_ALLOWED_PLAYERS_PATH, null);
-            stateConfig.set(PENDING_DENIALS_PATH, null);
+        migrated |= migrateLegacyAccessIds(LEGACY_REMOTE_ALLOWED_SOURCE_PATH, LEGACY_REMOTE_ALLOWED_PLAYERS_PATH);
+        migrated |= migrateLegacyAccessIds(LEGACY_PENDING_DENIALS_SOURCE_PATH, LEGACY_PENDING_DENIALS_PATH);
+        if (stateConfig.contains(LEGACY_REMOTE_ALLOWED_SOURCE_PATH) || stateConfig.contains(LEGACY_PENDING_DENIALS_SOURCE_PATH)) {
+            stateConfig.set(LEGACY_REMOTE_ALLOWED_SOURCE_PATH, null);
+            stateConfig.set(LEGACY_PENDING_DENIALS_SOURCE_PATH, null);
             migrated = true;
         }
         if (!migrated) return;
@@ -920,8 +924,8 @@ public final class VoicePlayerManager implements PluginMessageListener, Listener
         }
         for (String path : revisionPaths) plugin.getConfig().set(path, null);
         plugin.getConfig().set(legacyMutePath, null);
-        plugin.getConfig().set(REMOTE_ALLOWED_PLAYERS_PATH, null);
-        plugin.getConfig().set(PENDING_DENIALS_PATH, null);
+        plugin.getConfig().set(LEGACY_REMOTE_ALLOWED_SOURCE_PATH, null);
+        plugin.getConfig().set(LEGACY_PENDING_DENIALS_SOURCE_PATH, null);
         try {
             plugin.saveConfig();
         } catch (RuntimeException exception) {
@@ -931,13 +935,14 @@ public final class VoicePlayerManager implements PluginMessageListener, Listener
         }
     }
 
-    private void migrateLegacyAccessIds(String oldPath, String legacyPath) {
+    private boolean migrateLegacyAccessIds(String oldPath, String legacyPath) {
         List<String> oldValues = new ArrayList<>(stateConfig.getStringList(oldPath));
         if (plugin.getConfig().contains(oldPath)) oldValues.addAll(plugin.getConfig().getStringList(oldPath));
-        if (oldValues.isEmpty()) return;
+        if (oldValues.isEmpty()) return false;
         Set<String> merged = new LinkedHashSet<>(stateConfig.getStringList(legacyPath));
         merged.addAll(oldValues);
         stateConfig.set(legacyPath, merged.stream().sorted().toList());
+        return true;
     }
 
     private Map<String, AccessMarker> readAccessMarkers(String path) {
