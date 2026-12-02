@@ -281,7 +281,9 @@ if (gradle.startParameter.projectProperties.containsKey("dependencyAudit")) {
                 dependencies.create("$coordinate@pom")
             }
             if (pomDependencies.isNotEmpty()) {
-                val pomFiles = configurations.detachedConfiguration(*pomDependencies.toTypedArray()).resolve()
+                val pomConfiguration = configurations.detachedConfiguration()
+                dependencies.addAll(pomConfiguration.name, pomDependencies)
+                val pomFiles = pomConfiguration.resolve()
                 logger.lifecycle("Resolved Maven POM metadata: ${pomFiles.size} files")
             }
         }
