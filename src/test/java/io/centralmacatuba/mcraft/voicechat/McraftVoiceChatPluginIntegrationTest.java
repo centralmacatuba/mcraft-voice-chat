@@ -46,10 +46,10 @@ class McraftVoiceChatPluginIntegrationTest {
 
     @Test
     void disablesPluginWhenConfiguredAccessControlEndpointIsInvalid() {
-        assertNotNull(System.getenv("PATH"), "The test runtime must provide PATH.");
+        assertNotNull(System.getenv("JAVA_HOME"), "The test runtime must provide JAVA_HOME.");
 
         plugin.getConfig().set("voice-chat.token-provider.endpoint", "https://token.example/session");
-        plugin.getConfig().set("voice-chat.token-provider.bearer-token-env", "PATH");
+        plugin.getConfig().set("voice-chat.token-provider.bearer-token-env", "JAVA_HOME");
         plugin.getConfig().set("voice-chat.access-control.endpoint", "http://backend.example/access");
 
         plugin.onEnable();
