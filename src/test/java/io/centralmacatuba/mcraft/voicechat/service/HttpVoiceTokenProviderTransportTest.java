@@ -25,13 +25,14 @@ class HttpVoiceTokenProviderTransportTest {
 
     @Test
     void sendsAuthenticatedRequestAndParsesSuccessfulResponse() {
-        StubHttpClient client = response(200, tokenResponse());
+        String expectedToken = validJwt();
+        StubHttpClient client = response(200, tokenResponse(expectedToken));
         HttpVoiceTokenProvider provider = provider(client);
         VoiceCredentials credentials = provider.createSession(PLAYER, "Player", "server-1", ROOM, false).join();
 
         assertEquals("wss://livekit.example.net", credentials.url());
         assertEquals(ROOM, credentials.room());
-        assertEquals(3, credentials.token().split("\\.", -1).length);
+        assertEquals(expectedToken, credentials.token());
         assertEquals(1, client.callCount());
         assertEquals("POST", client.lastRequest().method());
         assertEquals("Bearer backend-secret", client.lastRequest().headers().firstValue("Authorization").orElseThrow());
@@ -100,10 +101,14 @@ class HttpVoiceTokenProviderTransportTest {
     }
 
     private static String tokenResponse() {
+        return tokenResponse(validJwt());
+    }
+
+    private static String tokenResponse(String token) {
         JsonObject response = new JsonObject();
         response.addProperty("url", "wss://livekit.example.net");
         response.addProperty("room", ROOM);
-        response.addProperty("token", validJwt());
+        response.addProperty("token", token);
         return response.toString();
     }
 
