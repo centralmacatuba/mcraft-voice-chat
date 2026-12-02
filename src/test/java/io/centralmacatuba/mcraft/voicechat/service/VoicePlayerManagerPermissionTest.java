@@ -15,6 +15,7 @@ import java.io.File;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -543,42 +544,149 @@ class VoicePlayerManagerPermissionTest {
     }
 
     @Test
-    void queuesShutdownDenialsAndReconcilesThemOnNextStartup() throws Exception {
+    void reconcilesGrantAgainstOriginalServerAndRoomAfterConfigurationChanges() throws Exception {
+        UUID playerId;
+        Player player = addVoicePlayer();
+        playerId = player.getUniqueId();
+        plugin.getConfig().set("voice-chat.session.server-id", "old-server");
+        plugin.getConfig().set("voice-chat.session.room", "old-room");
+        List<String> calls = new ArrayList<>();
+        VoiceAccessProvider accessProvider = (uuid, serverId, room, allowed, revision, operationId) -> {
+            calls.add(uuid + "|" + serverId + "|" + room + "|" + allowed);
+            return CompletableFuture.completedFuture(null);
+        };
+        VoicePlayerManager original = new VoicePlayerManager(plugin,
+                (uuid, username, serverId, room, forceMuted) -> CompletableFuture.completedFuture(credentials()),
+                accessProvider);
+        original.onPluginMessageReceived(VoiceMessageCodec.CHANNEL, player,
+                VoiceMessageCodec.encode("enable", new JsonObject()));
+        server.getScheduler().performOneTick();
+        server.getScheduler().performOneTick();
+
+        YamlConfiguration granted = YamlConfiguration.loadConfiguration(
+                new File(plugin.getDataFolder(), "state.yml"));
+        assertEquals(1, granted.getStringList("voice-chat.access-control.remote-allowed-scopes").size());
+
+        plugin.getConfig().set("voice-chat.session.server-id", "new-server");
+        plugin.getConfig().set("voice-chat.session.room", "new-room");
+        VoicePlayerManager restarted = new VoicePlayerManager(plugin,
+                (uuid, username, serverId, room, forceMuted) -> CompletableFuture.completedFuture(credentials()),
+                accessProvider);
+        restarted.reconcilePendingAccessDenials();
+        assertTrue(calls.contains(playerId + "|old-server|old-room|false"),
+                "Recovery must revoke the original scope, not the newly configured scope.");
+        assertFalse(calls.contains(playerId + "|new-server|new-room|false"));
+        server.getScheduler().performOneTick();
+
+        YamlConfiguration reconciled = YamlConfiguration.loadConfiguration(
+                new File(plugin.getDataFolder(), "state.yml"));
+        assertTrue(reconciled.getStringList("voice-chat.access-control.remote-allowed-scopes").isEmpty());
+    }
+
+    @Test
+    void reconcilesMultiplePersistedScopesForTheSamePlayer() throws Exception {
         UUID playerId = UUID.randomUUID();
-        plugin.getConfig().set("voice-chat.access-control.remote-allowed-players", List.of(playerId.toString()));
-        plugin.saveConfig();
-        List<Boolean> sentStates = new ArrayList<>();
+        YamlConfiguration state = new YamlConfiguration();
+        state.set("voice-chat.access-control.remote-allowed-scopes", List.of(
+                accessMarker(playerId, "server-a", "room-a", 2L, UUID.randomUUID()),
+                accessMarker(playerId, "server-b", "room-b", 4L, UUID.randomUUID())));
+        state.save(new File(plugin.getDataFolder(), "state.yml"));
+        List<String> deniedScopes = new ArrayList<>();
         VoiceAccessProvider accessProvider = (uuid, serverId, room, allowed, revision, operationId) -> {
             assertEquals(playerId, uuid);
-            sentStates.add(allowed);
+            assertFalse(allowed);
+            deniedScopes.add(serverId + "|" + room);
             return CompletableFuture.completedFuture(null);
         };
 
+        VoicePlayerManager manager = new VoicePlayerManager(plugin,
+                (uuid, username, serverId, room, forceMuted) -> CompletableFuture.completedFuture(credentials()),
+                accessProvider);
+        manager.reconcilePendingAccessDenials();
+        assertEquals(Set.of("server-a|room-a", "server-b|room-b"), new HashSet<>(deniedScopes));
+        server.getScheduler().performOneTick();
+
+        YamlConfiguration reconciled = YamlConfiguration.loadConfiguration(
+                new File(plugin.getDataFolder(), "state.yml"));
+        assertTrue(reconciled.getStringList("voice-chat.access-control.remote-allowed-scopes").isEmpty());
+        assertTrue(reconciled.getStringList("voice-chat.access-control.pending-denial-scopes").isEmpty());
+    }
+
+    @Test
+    void migratesUuidOnlyAccessMarkersWithoutPretendingTheirOriginalScopeIsKnown() throws Exception {
+        UUID playerId = UUID.randomUUID();
+        plugin.getConfig().set("voice-chat.access-control.remote-allowed-players", List.of(playerId.toString()));
+        plugin.saveConfig();
+        List<String> deniedScopes = new ArrayList<>();
+        VoiceAccessProvider accessProvider = (uuid, serverId, room, allowed, revision, operationId) -> {
+            deniedScopes.add(serverId + "|" + room);
+            return CompletableFuture.completedFuture(null);
+        };
+
+        VoicePlayerManager manager = new VoicePlayerManager(plugin,
+                (uuid, username, serverId, room, forceMuted) -> CompletableFuture.completedFuture(credentials()),
+                accessProvider);
+        YamlConfiguration migrated = YamlConfiguration.loadConfiguration(
+                new File(plugin.getDataFolder(), "state.yml"));
+        assertEquals(List.of(playerId.toString()),
+                migrated.getStringList("voice-chat.access-control.legacy-remote-allowed-player-ids"));
+        assertFalse(migrated.contains("voice-chat.access-control.remote-allowed-players"));
+
+        manager.reconcilePendingAccessDenials();
+        assertEquals(List.of(plugin.getServerId() + "|" + plugin.getRoomName()), deniedScopes);
+        server.getScheduler().performOneTick();
+        YamlConfiguration afterAttempt = YamlConfiguration.loadConfiguration(
+                new File(plugin.getDataFolder(), "state.yml"));
+        assertEquals(List.of(playerId.toString()),
+                afterAttempt.getStringList("voice-chat.access-control.legacy-remote-allowed-player-ids"),
+                "The ambiguous legacy marker must remain for operator review.");
+    }
+
+    @Test
+    void queuesShutdownDenialsAndReconcilesThemOnNextStartupInTheOriginalScope() throws Exception {
+        UUID playerId = UUID.randomUUID();
+        YamlConfiguration state = new YamlConfiguration();
+        state.set("voice-chat.access-control.remote-allowed-scopes",
+                List.of(accessMarker(playerId, "persisted-server", "persisted-room", 3L, UUID.randomUUID())));
+        state.save(new File(plugin.getDataFolder(), "state.yml"));
+        List<String> sentScopes = new ArrayList<>();
+        VoiceAccessProvider accessProvider = (uuid, serverId, room, allowed, revision, operationId) -> {
+            assertEquals(playerId, uuid);
+            assertFalse(allowed);
+            sentScopes.add(serverId + "|" + room);
+            return CompletableFuture.completedFuture(null);
+        };
+
+        plugin.getConfig().set("voice-chat.session.server-id", "current-server");
+        plugin.getConfig().set("voice-chat.session.room", "current-room");
         VoicePlayerManager shuttingDown = new VoicePlayerManager(plugin,
                 (uuid, username, serverId, room, forceMuted) -> CompletableFuture.completedFuture(credentials()),
                 accessProvider);
         shuttingDown.shutdown();
 
-        assertEquals(List.of(false), sentStates, "Shutdown must attempt to deny any previously granted participant.");
+        assertEquals(List.of("persisted-server|persisted-room"), sentScopes);
         YamlConfiguration afterShutdown = YamlConfiguration.loadConfiguration(
                 new File(plugin.getDataFolder(), "state.yml"));
-        assertTrue(afterShutdown.getStringList("voice-chat.access-control.pending-denials")
-                .contains(playerId.toString()), "The denial outbox must survive process shutdown.");
+        assertEquals(1, afterShutdown.getStringList("voice-chat.access-control.pending-denial-scopes").size());
 
         VoicePlayerManager restarted = new VoicePlayerManager(plugin,
                 (uuid, username, serverId, room, forceMuted) -> CompletableFuture.completedFuture(credentials()),
                 accessProvider);
         restarted.reconcilePendingAccessDenials();
-        assertEquals(List.of(false, false), sentStates,
-                "Startup must retry a persisted denial even if the shutdown request may have succeeded.");
+        assertEquals(List.of("persisted-server|persisted-room", "persisted-server|persisted-room"), sentScopes);
         server.getScheduler().performOneTick();
 
         YamlConfiguration afterReconciliation = YamlConfiguration.loadConfiguration(
                 new File(plugin.getDataFolder(), "state.yml"));
-        assertFalse(afterReconciliation.getStringList("voice-chat.access-control.pending-denials")
-                .contains(playerId.toString()));
-        assertFalse(afterReconciliation.getStringList("voice-chat.access-control.remote-allowed-players")
-                .contains(playerId.toString()));
+        assertTrue(afterReconciliation.getStringList("voice-chat.access-control.pending-denial-scopes").isEmpty());
+        assertTrue(afterReconciliation.getStringList("voice-chat.access-control.remote-allowed-scopes").isEmpty());
+    }
+
+    private static String accessMarker(UUID playerId, String serverId, String room, long revision, UUID operationId) {
+        Base64.Encoder encoder = Base64.getUrlEncoder().withoutPadding();
+        return playerId + "|" + encoder.encodeToString(serverId.getBytes(java.nio.charset.StandardCharsets.UTF_8))
+                + "|" + encoder.encodeToString(room.getBytes(java.nio.charset.StandardCharsets.UTF_8))
+                + "|" + revision + "|" + operationId;
     }
 
     private PlayerMock addVoicePlayer() {
