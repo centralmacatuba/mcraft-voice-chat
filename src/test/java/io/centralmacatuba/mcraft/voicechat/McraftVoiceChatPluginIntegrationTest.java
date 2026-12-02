@@ -59,6 +59,21 @@ class McraftVoiceChatPluginIntegrationTest {
     }
 
     @Test
+    void keepsRemoteAccessRecoveryEnabledWhenTokenProviderConfigurationIsInvalid() {
+        plugin.getConfig().set("voice-chat.token-provider.endpoint", "http://token.example/session");
+        plugin.getConfig().set("voice-chat.token-provider.bearer-token-env", "PATH");
+        plugin.getConfig().set("voice-chat.access-control.endpoint", "https://backend.example/access");
+
+        plugin.onEnable();
+
+        assertTrue(plugin.isEnabled(),
+                "An invalid token endpoint must not disable pending remote access recovery.");
+        assertTrue(plugin.isServerAccessControlAvailable(),
+                "The valid access-control provider must remain available for durable revocations.");
+        assertFalse(plugin.isVoiceChatConfigured());
+    }
+
+    @Test
     void disablesStartupWhenAccessControlIsConfiguredWithoutItsBearerCredential() {
         plugin.getConfig().set("voice-chat.token-provider.bearer-token-env",
                 "MCRAFT_TEST_MISSING_TOKEN_" + System.nanoTime());
