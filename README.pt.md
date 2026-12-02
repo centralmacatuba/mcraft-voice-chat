@@ -39,7 +39,7 @@ O áudio trafega diretamente por WebRTC entre o cliente e o LiveKit. As mensagen
 - Solicitações de mute/unmute no servidor por endpoint de moderação separado e autenticado.
 - UUIDs silenciados persistidos e restaurados após reconexões e reinicializações.
 - Moderação offline para identidades já presentes no cache de jogadores offline do servidor.
-- Fila local que serializa solicitações de moderação por jogador, com revisões monotônicas persistidas, IDs de operação e chaves de idempotência. O backend externo precisa aplicar compare-and-set atômico e rejeitar revisões obsoletas para garantir a ordenação remota (consulte a issue #4).
+- Fila local que serializa solicitações de moderação por jogador, com revisões monotônicas persistidas, IDs de operação e uma outbox em `state.yml` que repete operações de mute/unmute incertas com a mesma revisão e chave de idempotência, inclusive após reinicialização. O backend externo precisa aplicar compare-and-set atômico e rejeitar revisões obsoletas para garantir a ordenação remota (consulte a issue #4).
 - Cálculo de proximidade no mesmo mundo usando uma grade espacial horizontal, com verificação exata da distância 3D e supressão de payloads inalterados.
 - Mensagens de proximidade limitadas: no máximo as 128 identidades mais próximas por ouvinte (com desempate pelo UUID), com verificação do tamanho do payload e nova tentativa após falha de codificação/envio.
 - Avisos de pacotes malformados com limite de frequência e leitura limitada das respostas do endpoint de tokens.
