@@ -21,9 +21,9 @@ concurrency:
 
 jobs:
   audit:
-    # Fork PRs and Dependabot PRs are skipped. Same-repository PRs run without the NVD secret;
-    # only trusted pushes, schedules, and manual runs receive the key for a full NVD sync.
-    if: github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]')
+    # Never execute PR-controlled Gradle code in a job that can access repository secrets.
+    # Full authenticated scans run only on trusted pushes, schedules, or explicit manual dispatch.
+    if: github.event_name != 'pull_request'
     name: OWASP Dependency-Check (Java 21)
     runs-on: ubuntu-latest
     timeout-minutes: 60
@@ -49,23 +49,6 @@ jobs:
             caches
             notifications
             dependency-check-data
-
-      # PR-controlled Gradle code must never inherit a repository secret.
-      # PR audits still run against cached/public vulnerability data, without NVD API access.
-      - name: Configure required NVD API key
-        if: github.event_name != 'pull_request'
-        env:
-          NVD_API_KEY_SECRET: ${{ secrets.NVD_API_KEY }}
-        run: |
-          if [ -z "${NVD_API_KEY_SECRET:-}" ]; then
-            echo "::error::Add the repository Actions secret NVD_API_KEY before running the full NVD vulnerability database sync."
-            exit 1
-          fi
-          printf 'NVD_API_KEY=%s\n' "$NVD_API_KEY_SECRET" >> "$GITHUB_ENV"
-
-      - name: Explain reduced PR audit scope
-        if: github.event_name == 'pull_request'
-        run: echo "Running Dependency-Check without NVD_API_KEY; this PR audit does not perform an authenticated NVD database sync."
 
       - name: Run dependency vulnerability audit
         run: ./gradlew --no-daemon --warning-mode all -PdependencyAudit dependencyCheckAnalyze
