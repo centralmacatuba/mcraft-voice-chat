@@ -15,6 +15,7 @@ import org.bukkit.event.player.PlayerRegisterChannelEvent;
 import org.bukkit.event.player.PlayerUnregisterChannelEvent;
 import org.bukkit.plugin.IllegalPluginAccessException;
 import org.bukkit.plugin.messaging.PluginMessageListener;
+import org.bukkit.configuration.InvalidConfigurationException;
 import org.bukkit.configuration.file.YamlConfiguration;
 import java.io.File;
 import java.io.IOException;
@@ -108,8 +109,7 @@ public final class VoicePlayerManager implements PluginMessageListener, Listener
         this.plugin = plugin;
         this.tokenProvider = tokenProvider;
         this.accessProvider = accessProvider;
-        this.stateConfig = YamlConfiguration.loadConfiguration(
-                new File(plugin.getDataFolder(), "state.yml"));
+        this.stateConfig = loadStateConfig(new File(plugin.getDataFolder(), "state.yml"));
         migrateLegacyState();
         for (String value : stateConfig.getStringList(scopedMutedPlayersPath())) {
             try {
@@ -117,6 +117,17 @@ public final class VoicePlayerManager implements PluginMessageListener, Listener
             } catch (IllegalArgumentException exception) {
                 plugin.getLogger().warning("Ignoring invalid UUID in voice-chat.moderation.muted-players.");
             }
+        }
+    }
+
+    private static YamlConfiguration loadStateConfig(File file) {
+        if (!file.exists()) return new YamlConfiguration();
+        YamlConfiguration configuration = new YamlConfiguration();
+        try {
+            configuration.load(file);
+            return configuration;
+        } catch (IOException | InvalidConfigurationException exception) {
+            throw new IllegalStateException("Could not read durable voice state from " + file + ".", exception);
         }
     }
 
@@ -349,7 +360,9 @@ public final class VoicePlayerManager implements PluginMessageListener, Listener
             }
             return;
         }
-        if (!allowed && Boolean.FALSE.equals(remotePermissionStates.get(playerId)) && pendingState == null) return;
+        if (!allowed && Boolean.FALSE.equals(remotePermissionStates.get(playerId)) && pendingState == null
+                && findPendingDenial(new AccessMarker(playerId, plugin.getServerId(), plugin.getRoomName(),
+                        0L, new UUID(0L, 0L))) == null) return;
         if (!allowed && Boolean.FALSE.equals(pendingState)) return;
         Long retryAt = permissionRetryAfter.get(playerId);
         if (!allowed && !Boolean.TRUE.equals(pendingState)
@@ -431,7 +444,7 @@ public final class VoicePlayerManager implements PluginMessageListener, Listener
         latestPermissionRevisions.remove(playerId);
         pendingPermissionStates.remove(playerId);
         if (error != null) {
-            if (!allowed) {
+            if (!allowed || findPendingDenial(marker) != null) {
                 permissionRetryAfter.put(playerId, System.currentTimeMillis() + FAILURE_COOLDOWN_MILLIS);
                 schedulePermissionRetry(playerId, playerName);
             }
@@ -490,8 +503,10 @@ public final class VoicePlayerManager implements PluginMessageListener, Listener
                 if (!plugin.isEnabled()) return;
                 Player onlinePlayer = Bukkit.getPlayer(playerId);
                 if (onlinePlayer != null && onlinePlayer.isOnline()
-                        && onlinePlayer.hasPermission("mcraftvoice.use")) {
-                    // A newly permitted player will synchronize an allow before requesting a token.
+                        && onlinePlayer.hasPermission("mcraftvoice.use")
+                        && (Boolean.TRUE.equals(pendingPermissionStates.get(playerId))
+                        || Boolean.TRUE.equals(remotePermissionStates.get(playerId)))) {
+                    // Stop retrying only after a newer grant has actually been dispatched or confirmed.
                     permissionRetryAfter.remove(playerId);
                     permissionRetryAttempts.remove(playerId);
                     return;
@@ -793,8 +808,12 @@ public final class VoicePlayerManager implements PluginMessageListener, Listener
 
     /** Allocates and durably stores the next remote permission-state revision. */
     public long allocateAccessRevision(UUID playerId) {
+        return allocateAccessRevision(playerId, 0L);
+    }
+
+    private long allocateAccessRevision(UUID playerId, long minimumExclusive) {
         String path = "voice-chat.access-control.revisions." + playerId;
-        long current = stateConfig.getLong(path, 0L);
+        long current = Math.max(stateConfig.getLong(path, 0L), minimumExclusive);
         if (current == Long.MAX_VALUE) {
             throw new IllegalStateException("Access-control revision counter is exhausted for this player.");
         }
@@ -970,13 +989,24 @@ public final class VoicePlayerManager implements PluginMessageListener, Listener
         Map<String, AccessMarker> pendingDenials = readAccessMarkers(PENDING_DENIAL_SCOPES_PATH);
         String key = marker.key();
 
+        AccessMarker previousAllowedMarker = allowedMarkers.get(key);
+        AccessMarker previousDenialMarker = pendingDenials.get(key);
         if (allowed) {
-            allowedMarkers.put(key, marker);
-            if (acknowledged) pendingDenials.remove(key);
+            if (previousAllowedMarker == null || marker.revision() >= previousAllowedMarker.revision()) {
+                allowedMarkers.put(key, marker);
+            }
+            if (acknowledged && (previousDenialMarker == null
+                    || previousDenialMarker.revision() <= marker.revision())) {
+                pendingDenials.remove(key);
+            }
         } else if (acknowledged) {
-            allowedMarkers.remove(key);
-            pendingDenials.remove(key);
-        } else {
+            if (previousAllowedMarker != null && previousAllowedMarker.revision() <= marker.revision()) {
+                allowedMarkers.remove(key);
+            }
+            if (previousDenialMarker != null && previousDenialMarker.revision() <= marker.revision()) {
+                pendingDenials.remove(key);
+            }
+        } else if (previousDenialMarker == null || marker.revision() >= previousDenialMarker.revision()) {
             pendingDenials.put(key, marker);
         }
 
@@ -997,12 +1027,19 @@ public final class VoicePlayerManager implements PluginMessageListener, Listener
         return readAccessMarkers(PENDING_DENIAL_SCOPES_PATH).get(marker.key());
     }
 
-    private void dispatchRecoveredDenial(AccessMarker candidate, boolean finalizeOnSuccess) {
+    private void dispatchRecoveredDenial(AccessMarker candidate, boolean finalizeOnSuccess, boolean retryExisting) {
         if (accessProvider == null) return;
-        AccessMarker marker = findPendingDenial(candidate);
-        if (marker == null || marker.revision() <= 0) {
+        AccessMarker marker;
+        if (retryExisting) {
+            marker = findPendingDenial(candidate);
+            if (marker == null || marker.revision() != candidate.revision()
+                    || !marker.operationId().equals(candidate.operationId())) {
+                // A newer grant or denial superseded this scheduled retry.
+                return;
+            }
+        } else {
             try {
-                long revision = allocateAccessRevision(candidate.playerId());
+                long revision = allocateAccessRevision(candidate.playerId(), candidate.revision());
                 marker = new AccessMarker(candidate.playerId(), candidate.serverId(), candidate.room(),
                         revision, UUID.randomUUID());
                 persistRemoteAccessMarkers(marker, false, false);
@@ -1011,7 +1048,7 @@ public final class VoicePlayerManager implements PluginMessageListener, Listener
                         "Could not persist scoped voice access denial for " + candidate.playerId()
                                 + " in server " + candidate.serverId() + " / room " + candidate.room() + ".",
                         exception);
-                if (plugin.isEnabled()) scheduleRecoveredDenialRetry(candidate, finalizeOnSuccess);
+                if (plugin.isEnabled()) scheduleRecoveredDenialRetry(candidate, finalizeOnSuccess, false);
                 return;
             }
         }
@@ -1046,7 +1083,7 @@ public final class VoicePlayerManager implements PluginMessageListener, Listener
                 if (error != null) {
                     plugin.getLogger().log(Level.WARNING,
                             "Scoped voice access denial remains queued for " + marker.playerId() + ".", error);
-                    scheduleRecoveredDenialRetry(marker, finalizeOnSuccess);
+                    scheduleRecoveredDenialRetry(marker, finalizeOnSuccess, true);
                     return;
                 }
                 if (!finalizeOnSuccess) return;
@@ -1057,7 +1094,7 @@ public final class VoicePlayerManager implements PluginMessageListener, Listener
                     plugin.getLogger().log(Level.SEVERE,
                             "Could not persist scoped voice access denial acknowledgement for "
                                     + marker.playerId() + ".", exception);
-                    scheduleRecoveredDenialRetry(marker, true);
+                    scheduleRecoveredDenialRetry(marker, true, true);
                 }
             });
         } catch (IllegalPluginAccessException ignored) {
@@ -1065,13 +1102,14 @@ public final class VoicePlayerManager implements PluginMessageListener, Listener
         }
     }
 
-    private void scheduleRecoveredDenialRetry(AccessMarker marker, boolean finalizeOnSuccess) {
+    private void scheduleRecoveredDenialRetry(AccessMarker marker, boolean finalizeOnSuccess,
+                                              boolean retryExisting) {
         int attempt = recoveredAccessRetryAttempts.merge(marker.key(), 1, Integer::sum);
         long multiplier = 1L << Math.min(attempt - 1, 6);
         long retryDelayMillis = Math.min(300_000L, FAILURE_COOLDOWN_MILLIS * multiplier);
         try {
             Bukkit.getScheduler().runTaskLater(plugin, () -> {
-                if (plugin.isEnabled()) dispatchRecoveredDenial(marker, finalizeOnSuccess);
+                if (plugin.isEnabled()) dispatchRecoveredDenial(marker, finalizeOnSuccess, retryExisting);
             }, (retryDelayMillis + 49L) / 50L + 2L);
         } catch (IllegalPluginAccessException ignored) {
             // The durable denial is replayed on the next startup.
@@ -1082,8 +1120,13 @@ public final class VoicePlayerManager implements PluginMessageListener, Listener
     public void reconcilePendingAccessDenials() {
         if (accessProvider == null) return;
         Map<String, AccessMarker> markers = readAccessMarkers(REMOTE_ALLOWED_SCOPES_PATH);
-        markers.putAll(readAccessMarkers(PENDING_DENIAL_SCOPES_PATH));
-        for (AccessMarker marker : markers.values()) dispatchRecoveredDenial(marker, true);
+        for (AccessMarker pending : readAccessMarkers(PENDING_DENIAL_SCOPES_PATH).values()) {
+            AccessMarker existing = markers.get(pending.key());
+            if (existing == null || pending.revision() >= existing.revision()) {
+                markers.put(pending.key(), pending);
+            }
+        }
+        for (AccessMarker marker : markers.values()) dispatchRecoveredDenial(marker, true, false);
 
         // Old UUID-only markers are fundamentally ambiguous. Best-effort deny the configured scope,
         // but retain the legacy IDs and warn so operators know an old scope may require manual cleanup.
@@ -1106,7 +1149,12 @@ public final class VoicePlayerManager implements PluginMessageListener, Listener
     private void queueShutdownDenials() {
         if (accessProvider == null) return;
         Map<String, AccessMarker> markers = readAccessMarkers(REMOTE_ALLOWED_SCOPES_PATH);
-        markers.putAll(readAccessMarkers(PENDING_DENIAL_SCOPES_PATH));
+        for (AccessMarker pending : readAccessMarkers(PENDING_DENIAL_SCOPES_PATH).values()) {
+            AccessMarker existing = markers.get(pending.key());
+            if (existing == null || pending.revision() >= existing.revision()) {
+                markers.put(pending.key(), pending);
+            }
+        }
         for (UUID playerId : activePlayers.keySet()) {
             AccessMarker current = new AccessMarker(playerId, plugin.getServerId(), plugin.getRoomName(),
                     0L, new UUID(0L, 0L));
@@ -1119,7 +1167,7 @@ public final class VoicePlayerManager implements PluginMessageListener, Listener
                 markers.put(current.key(), current);
             }
         }
-        for (AccessMarker marker : markers.values()) dispatchRecoveredDenial(marker, false);
+        for (AccessMarker marker : markers.values()) dispatchRecoveredDenial(marker, false, false);
     }
 
     public void shutdown() {
