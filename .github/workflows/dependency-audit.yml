@@ -50,7 +50,10 @@ jobs:
             notifications
             dependency-check-data
 
+      # PR-controlled Gradle code must never inherit a repository secret.
+      # PR audits still run against cached/public vulnerability data, without NVD API access.
       - name: Configure required NVD API key
+        if: github.event_name != 'pull_request'
         env:
           NVD_API_KEY_SECRET: ${{ secrets.NVD_API_KEY }}
         run: |
@@ -58,7 +61,11 @@ jobs:
             echo "::error::Add the repository Actions secret NVD_API_KEY before running the full NVD vulnerability database sync."
             exit 1
           fi
-          printf 'NVD_API_KEY=%s\n' "$NVD_API_KEY_SECRET" >> "$GITHUB_ENV"
+          printf 'NVD_API_KEY=%s\\n' "$NVD_API_KEY_SECRET" >> "$GITHUB_ENV"
+
+      - name: Explain reduced PR audit scope
+        if: github.event_name == 'pull_request'
+        run: echo "Running Dependency-Check without NVD_API_KEY; this PR audit does not perform an authenticated NVD database sync."
 
       - name: Run dependency vulnerability audit
         run: ./gradlew --no-daemon --warning-mode all -PdependencyAudit dependencyCheckAnalyze
