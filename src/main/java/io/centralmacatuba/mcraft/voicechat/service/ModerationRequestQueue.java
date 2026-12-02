@@ -32,7 +32,7 @@ public final class ModerationRequestQueue {
                     return CompletableFuture.failedFuture(exception);
                 }
             });
-            result.set(operation);
+            result.set(operation.copy());
             CompletableFuture<Void> tail = operation.handle((ignored, error) -> null);
             // Async cleanup avoids recursively mutating this map from inside compute() when a request
             // completes synchronously (for example, a cached/mock provider in tests).
