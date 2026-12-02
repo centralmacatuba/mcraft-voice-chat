@@ -93,12 +93,11 @@ voice-chat:
     permission-check-interval-ticks: 20
   moderation:
     endpoint: "https://backend.example/voice/moderation"
-    muted-players: []
   proximity:
     update-interval-ticks: 10
 ```
 
-All configured backend endpoints must use HTTPS. The LiveKit URL returned to clients must use `wss://`. Insecure `ws://` is rejected by default; it can be enabled only through the explicit `voice-chat.token-provider.allow-insecure-loopback: true` setting, and only for loopback hosts during local testing. Keep this setting `false` in production.
+Runtime revisions, mute mirrors, and remote-access recovery markers are stored separately in the plugin-managed `state.yml`; do not edit that file manually. Existing state in older `config.yml` files is migrated automatically on startup.\n\nAll configured backend endpoints must use HTTPS. The LiveKit URL returned to clients must use `wss://`. Insecure `ws://` is rejected by default; it can be enabled only through the explicit `voice-chat.token-provider.allow-insecure-loopback: true` setting, and only for loopback hosts during local testing. Keep this setting `false` in production.
 
 The optional access-control endpoint must implement the source-specific, revisioned contract in `docs/backend-contract.md`. When configured, the plugin synchronizes `mcraftvoice.use` before requesting a token and sends a durable deny when permission is revoked or the player quits. The backend must serialize admission changes with token issuance and must not let this permission source override independent moderation/administrative denies. Permission checks run independently of proximity updates; the default is 20 ticks (1 second), clamped to 1..200 ticks. Without this endpoint, only local/pending state is invalidated and remote participant disconnection is not guaranteed.
 
