@@ -88,42 +88,29 @@ public final class VoiceChatCommand implements CommandExecutor, TabCompleter {
             UUID targetId = target.getUniqueId();
             String targetName = target.getName() == null ? args[1] : target.getName();
             boolean mute = args[0].equalsIgnoreCase("mute");
-            final long revision;
-            try {
-                revision = playerManager.allocateModerationRevision(targetId);
-            } catch (RuntimeException exception) {
-                sender.sendMessage(Component.text(
-                        "Não foi possível reservar uma revisão segura para a moderação.", NamedTextColor.RED));
-                return true;
-            }
-            // Apply a local deny before dispatching a mute so an in-flight token response
-            // cannot activate publishing while the backend mutation is pending. The mirror is
-            // deny-only; a failed remote mute therefore remains fail-closed until explicitly unmuted.
-            if (mute) {
-                try {
-                    playerManager.setForceMuted(targetId, true);
-                } catch (java.io.IOException persistenceError) {
-                    plugin.getLogger().log(Level.SEVERE,
-                            "Could not persist the local deny before requesting remote mute for " + targetId,
-                            persistenceError);
-                    sender.sendMessage(Component.text(
-                            "Não foi possível persistir a negação local; o mute remoto não foi solicitado.",
-                            NamedTextColor.RED));
-                    return true;
-                }
-            }
-
-            UUID operationId = UUID.randomUUID();
-            sender.sendMessage(Component.text("Solicitando " + (mute ? "mute" : "unmute")
-                    + " ao backend para " + targetName + " (revisão " + revision + ")...", NamedTextColor.YELLOW));
-
             // Capture Bukkit configuration and the provider on the command thread.
-            // ModerationRequestQueue may invoke this supplier later on an HTTP completion thread.
+            // The durable operation is written before the asynchronous request is queued.
             final String serverId = plugin.getServerId();
             final String room = plugin.getRoomName();
             final var moderationProvider = plugin.getModerationProvider();
+            final VoicePlayerManager.ModerationOperation operation;
+            try {
+                operation = playerManager.prepareModerationOperation(targetId, serverId, room, mute);
+            } catch (java.io.IOException | RuntimeException persistenceError) {
+                plugin.getLogger().log(Level.SEVERE,
+                        "Could not persist the voice moderation operation for " + targetId, persistenceError);
+                sender.sendMessage(Component.text(
+                        "Não foi possível persistir a operação de moderação; nenhuma requisição foi enviada.",
+                        NamedTextColor.RED));
+                return true;
+            }
+            sender.sendMessage(Component.text("Solicitando " + (mute ? "mute" : "unmute")
+                    + " ao backend para " + targetName + " (revisão " + operation.revision() + ")...",
+                    NamedTextColor.YELLOW));
+
             moderationQueue.submit(targetId, () -> moderationProvider.setMuted(
-                            targetId, serverId, room, mute, revision, operationId))
+                            targetId, operation.serverId(), operation.room(), operation.muted(),
+                            operation.revision(), operation.operationId()))
                     .whenComplete((ignored, error) -> {
                         if (!plugin.isEnabled()) return;
                         try {
@@ -131,31 +118,33 @@ public final class VoiceChatCommand implements CommandExecutor, TabCompleter {
                                 if (error != null) {
                                     Throwable cause = error instanceof CompletionException && error.getCause() != null
                                             ? error.getCause() : error;
-                                    plugin.getLogger().log(Level.WARNING,
-                                            "Could not apply server-side voice moderation for " + targetId, cause);
+                                    playerManager.retryModerationOperation(operation, cause);
                                     sender.sendMessage(Component.text(mute
-                                            ? "O backend não confirmou o mute; a negação local permanece ativa por segurança."
-                                            : "O backend não confirmou o unmute; o mute local permanece ativo por segurança.",
+                                            ? "O backend não confirmou o mute; a negação local permanece ativa e a operação será repetida."
+                                            : "O backend não confirmou o unmute; o mute local permanece ativo e a operação será repetida.",
                                             NamedTextColor.RED));
                                     return;
                                 }
                                 try {
-                                    playerManager.setForceMuted(targetId, mute);
-                                    sender.sendMessage(Component.text(targetName
-                                            + (mute ? " foi silenciado no LiveKit." : " teve o mute removido no LiveKit."),
-                                            NamedTextColor.GREEN));
+                                    if (playerManager.completeModerationOperation(operation)) {
+                                        sender.sendMessage(Component.text(targetName
+                                                + (mute ? " foi silenciado no LiveKit." : " teve o mute removido no LiveKit."),
+                                                NamedTextColor.GREEN));
+                                    } else {
+                                        sender.sendMessage(Component.text(
+                                                "A operação foi substituída por uma solicitação mais recente; o estado mais novo será mantido.",
+                                                NamedTextColor.YELLOW));
+                                    }
                                 } catch (java.io.IOException persistenceError) {
-                                    plugin.getLogger().log(Level.SEVERE,
-                                            "Backend confirmed voice moderation, but the local mute mirror could not be persisted for "
-                                                    + targetId, persistenceError);
+                                    playerManager.retryModerationOperation(operation, persistenceError);
                                     sender.sendMessage(Component.text(
-                                            "O backend confirmou a moderação, mas não foi possível persistir o espelho local. "
-                                                    + "A política remota continua aplicada; verifique a configuração do servidor.",
+                                            "O backend confirmou a moderação, mas a atualização local não foi persistida. "
+                                                    + "A mesma operação será reconciliada automaticamente.",
                                             NamedTextColor.RED));
                                 }
                             });
                         } catch (IllegalPluginAccessException ignoredException) {
-                            // Plugin disabled before the completion could be scheduled.
+                            // The durable moderation outbox is replayed on the next startup.
                         }
                     });
             return true;
