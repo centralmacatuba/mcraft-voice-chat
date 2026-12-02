@@ -104,6 +104,7 @@ These checks require the access-control endpoint described in the backend contra
 - Reject token responses with malformed JSON, an unexpected room, an unexpected UUID, an unsupported JWT algorithm, missing grants, expired tokens, or excessive lifetime.
 - Reject tokens missing `nbf`, with fractional/non-integer `exp` or `nbf`, with `exp <= nbf`, with a total `exp - nbf` lifetime above the configured maximum, or with `nbf` more than 60 seconds in the future.
 - Reject token backend bodies larger than 64 KiB by cancelling the body subscription. Simulate a body that stalls after headers; verify cancellation at the total request deadline and that no credentials are delivered after timeout.
+- Simulate a mute/unmute request that commits remotely but times out locally; verify the pending operation remains in `state.yml` and is retried after backoff/restart with the same revision, operation ID, and payload. Verify the local mute mirror is cleared only after a confirmed unmute.
 - Reject all `ws://` URLs by default; verify loopback `ws://` works only when `allow-insecure-loopback: true`, and remote `ws://` remains rejected even with that option enabled.
 - Verify that backend redirects are not followed.
 - Send malformed plugin messages repeatedly; verify warning logs are rate-limited per player.
