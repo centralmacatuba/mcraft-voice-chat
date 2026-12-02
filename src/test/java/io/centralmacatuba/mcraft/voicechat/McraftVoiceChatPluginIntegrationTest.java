@@ -59,6 +59,18 @@ class McraftVoiceChatPluginIntegrationTest {
     }
 
     @Test
+    void disablesStartupWhenAccessControlIsConfiguredWithoutItsBearerCredential() {
+        plugin.getConfig().set("voice-chat.token-provider.bearer-token-env",
+                "MCRAFT_TEST_MISSING_TOKEN_" + System.nanoTime());
+        plugin.getConfig().set("voice-chat.access-control.endpoint", "https://backend.example/access");
+
+        plugin.onEnable();
+
+        assertFalse(plugin.isEnabled(),
+                "A configured access-control endpoint without credentials must fail closed.");
+    }
+
+    @Test
     void registersTheShortCommandAlias() {
         assertTrue(server.dispatchCommand(server.getConsoleSender(), "mcvoice status"));
     }
