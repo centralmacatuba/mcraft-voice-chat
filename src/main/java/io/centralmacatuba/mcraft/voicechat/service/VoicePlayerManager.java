@@ -42,7 +42,11 @@ public final class VoicePlayerManager implements PluginMessageListener, Listener
     public record ModerationOperation(UUID playerId, String serverId, String room, boolean muted,
                                       long revision, UUID operationId) { }
     private record AccessMarker(UUID playerId, String serverId, String room, long revision, UUID operationId) {
-        String key() { return playerId + "|" + serverId + "|" + room; }
+        String key() {
+            Base64.Encoder encoder = Base64.getUrlEncoder().withoutPadding();
+            return playerId + "|" + encoder.encodeToString(serverId.getBytes(StandardCharsets.UTF_8))
+                    + "|" + encoder.encodeToString(room.getBytes(StandardCharsets.UTF_8));
+        }
         String serialize() {
             Base64.Encoder encoder = Base64.getUrlEncoder().withoutPadding();
             return playerId + "|" + encoder.encodeToString(serverId.getBytes(StandardCharsets.UTF_8))
