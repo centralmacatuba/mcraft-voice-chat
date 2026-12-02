@@ -18,6 +18,7 @@ import java.nio.charset.StandardCharsets;
 public final class VoiceMessageCodec {
     public static final String CHANNEL = "minecraft-web-client:voice-chat";
     private static final int MAX_STRING_BYTES = Short.MAX_VALUE;
+    private static final int MAX_JSON_NESTING_DEPTH = 64;
     private VoiceMessageCodec() {}
 
     public static VoiceMessage decode(byte[] packet) throws IOException {
@@ -27,6 +28,7 @@ public final class VoiceMessageCodec {
             String json = readPString(input);
             if (input.available() != 0) throw new IOException("Unexpected trailing bytes in voice packet.");
             if (action.isBlank()) throw new IOException("Voice action cannot be empty.");
+            validateJsonNestingDepth(json);
             JsonElement parsed;
             try {
                 parsed = JsonParser.parseString(json.isBlank() ? "{}" : json);
@@ -35,6 +37,34 @@ public final class VoiceMessageCodec {
             }
             if (!parsed.isJsonObject()) throw new IOException("Voice payload must be a JSON object.");
             return new VoiceMessage(action, parsed.getAsJsonObject());
+        }
+    }
+
+    private static void validateJsonNestingDepth(String json) throws IOException {
+        int depth = 0;
+        boolean inString = false;
+        boolean escaped = false;
+        for (int i = 0; i < json.length(); i++) {
+            char current = json.charAt(i);
+            if (inString) {
+                if (escaped) {
+                    escaped = false;
+                } else if (current == '\\\\') {
+                    escaped = true;
+                } else if (current == '"') {
+                    inString = false;
+                }
+                continue;
+            }
+            if (current == '"') {
+                inString = true;
+            } else if (current == '{' || current == '[') {
+                if (++depth > MAX_JSON_NESTING_DEPTH) {
+                    throw new IOException("Voice payload exceeds the maximum JSON nesting depth.");
+                }
+            } else if (current == '}' || current == ']') {
+                depth--;
+            }
         }
     }
 
