@@ -682,6 +682,123 @@ class VoicePlayerManagerPermissionTest {
         assertTrue(afterReconciliation.getStringList("voice-chat.access-control.remote-allowed-scopes").isEmpty());
     }
 
+    @Test
+    void keepsRetryingQuitDenialAfterRejoinUntilANewerGrantIsDispatched() throws Exception {
+        List<Boolean> allowedStates = new ArrayList<>();
+        AtomicInteger denialAttempts = new AtomicInteger();
+        VoiceAccessProvider accessProvider = (uuid, serverId, room, allowed, revision, operationId) -> {
+            allowedStates.add(allowed);
+            if (!allowed && denialAttempts.incrementAndGet() == 1) {
+                return CompletableFuture.failedFuture(new IllegalStateException("temporary backend failure"));
+            }
+            return CompletableFuture.completedFuture(null);
+        };
+        VoicePlayerManager manager = new VoicePlayerManager(plugin,
+                (uuid, username, serverId, room, forceMuted) -> CompletableFuture.completedFuture(credentials()),
+                accessProvider);
+        Player player = addVoicePlayer();
+
+        manager.onPluginMessageReceived(VoiceMessageCodec.CHANNEL, player,
+                VoiceMessageCodec.encode("enable", new JsonObject()));
+        server.getScheduler().performOneTick();
+        server.getScheduler().performOneTick();
+        assertEquals(List.of(true), allowedStates);
+
+        manager.onPlayerQuit(player);
+        server.getScheduler().performOneTick();
+        assertEquals(List.of(true, false), allowedStates);
+
+        // The simulated player is online and permitted again, but has not requested voice yet.
+        for (int tick = 0; tick < 110; tick++) server.getScheduler().performOneTick();
+
+        assertEquals(List.of(true, false, false), allowedStates,
+                "A rejoin must not cancel a failed quit denial before a newer grant is dispatched.");
+    }
+
+    @Test
+    void recoveryAllocatesDenialRevisionAboveEveryPossiblyDispatchedGrant() throws Exception {
+        UUID playerId = UUID.randomUUID();
+        YamlConfiguration state = new YamlConfiguration();
+        state.set("voice-chat.access-control.remote-allowed-scopes",
+                List.of(accessMarker(playerId, "server-a", "room-a", 3L, UUID.randomUUID())));
+        state.set("voice-chat.access-control.pending-denial-scopes",
+                List.of(accessMarker(playerId, "server-a", "room-a", 2L, UUID.randomUUID())));
+        state.set("voice-chat.access-control.revisions." + playerId, 3L);
+        state.save(new File(plugin.getDataFolder(), "state.yml"));
+        List<Long> denialRevisions = new ArrayList<>();
+        VoiceAccessProvider accessProvider = (uuid, serverId, room, allowed, revision, operationId) -> {
+            assertFalse(allowed);
+            denialRevisions.add(revision);
+            return CompletableFuture.completedFuture(null);
+        };
+
+        VoicePlayerManager manager = new VoicePlayerManager(plugin,
+                (uuid, username, serverId, room, forceMuted) -> CompletableFuture.completedFuture(credentials()),
+                accessProvider);
+        manager.reconcilePendingAccessDenials();
+
+        assertEquals(List.of(4L), denialRevisions,
+                "Recovery must allocate a denial newer than the latest grant that may have reached the backend.");
+        server.getScheduler().performOneTick();
+        YamlConfiguration reconciled = YamlConfiguration.loadConfiguration(
+                new File(plugin.getDataFolder(), "state.yml"));
+        assertTrue(reconciled.getStringList("voice-chat.access-control.remote-allowed-scopes").isEmpty());
+        assertTrue(reconciled.getStringList("voice-chat.access-control.pending-denial-scopes").isEmpty());
+    }
+
+    @Test
+    void lateRecoveredDenialAcknowledgementCannotEraseANewerGrant() throws Exception {
+        UUID playerId = UUID.randomUUID();
+        YamlConfiguration state = new YamlConfiguration();
+        state.set("voice-chat.access-control.pending-denial-scopes",
+                List.of(accessMarker(playerId, plugin.getServerId(), plugin.getRoomName(), 2L, UUID.randomUUID())));
+        state.set("voice-chat.access-control.revisions." + playerId, 2L);
+        state.save(new File(plugin.getDataFolder(), "state.yml"));
+        List<Boolean> allowedStates = new ArrayList<>();
+        List<Long> revisions = new ArrayList<>();
+        List<CompletableFuture<Void>> responses = new ArrayList<>();
+        VoiceAccessProvider accessProvider = (uuid, serverId, room, allowed, revision, operationId) -> {
+            allowedStates.add(allowed);
+            revisions.add(revision);
+            CompletableFuture<Void> response = new CompletableFuture<>();
+            responses.add(response);
+            return response;
+        };
+        VoicePlayerManager manager = new VoicePlayerManager(plugin,
+                (uuid, username, serverId, room, forceMuted) -> CompletableFuture.completedFuture(credentials()),
+                accessProvider);
+        manager.reconcilePendingAccessDenials();
+        Player player = addVoicePlayer();
+        manager.onPluginMessageReceived(VoiceMessageCodec.CHANNEL, player,
+                VoiceMessageCodec.encode("enable", new JsonObject()));
+
+        assertEquals(List.of(false, true), allowedStates);
+        assertEquals(List.of(3L, 4L), revisions);
+
+        responses.get(1).complete(null);
+        server.getScheduler().performOneTick();
+        responses.get(0).complete(null);
+        server.getScheduler().performOneTick();
+
+        YamlConfiguration reconciled = YamlConfiguration.loadConfiguration(
+                new File(plugin.getDataFolder(), "state.yml"));
+        assertEquals(1, reconciled.getStringList("voice-chat.access-control.remote-allowed-scopes").size(),
+                "A late denial acknowledgement must preserve the newer durable grant marker.");
+        assertTrue(reconciled.getStringList("voice-chat.access-control.pending-denial-scopes").isEmpty());
+    }
+
+    @Test
+    void refusesToStartWhenDurableStateYamlIsCorrupt() throws Exception {
+        Path stateFile = plugin.getDataFolder().toPath().resolve("state.yml");
+        String corrupt = "voice-chat: [unclosed";
+        Files.writeString(stateFile, corrupt);
+
+        assertThrows(IllegalStateException.class, () -> new VoicePlayerManager(plugin,
+                (uuid, username, serverId, room, forceMuted) -> CompletableFuture.completedFuture(credentials())));
+        assertEquals(corrupt, Files.readString(stateFile),
+                "A corrupt state file must be preserved for operator recovery, never silently replaced.");
+    }
+
     private static String accessMarker(UUID playerId, String serverId, String room, long revision, UUID operationId) {
         Base64.Encoder encoder = Base64.getUrlEncoder().withoutPadding();
         return playerId + "|" + encoder.encodeToString(serverId.getBytes(java.nio.charset.StandardCharsets.UTF_8))
