@@ -589,7 +589,7 @@ public final class VoicePlayerManager implements PluginMessageListener, Listener
 
         String mutePath = scopedMutedPlayersPath(operation.serverId(), operation.room());
         Object previousMuteMirror = stateConfig.get(mutePath);
-        Object previousOperation = stateConfig.get(operationPath);
+        Map<String, Object> previousOperation = snapshotSection(operationPath);
         Set<String> mutedPlayers = new HashSet<>(stateConfig.getStringList(mutePath));
         if (operation.muted()) mutedPlayers.add(operation.playerId().toString());
         else mutedPlayers.remove(operation.playerId().toString());
