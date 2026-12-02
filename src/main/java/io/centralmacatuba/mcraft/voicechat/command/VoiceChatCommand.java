@@ -96,6 +96,23 @@ public final class VoiceChatCommand implements CommandExecutor, TabCompleter {
                         "Não foi possível reservar uma revisão segura para a moderação.", NamedTextColor.RED));
                 return true;
             }
+            // Apply a local deny before dispatching a mute so an in-flight token response
+            // cannot activate publishing while the backend mutation is pending. The mirror is
+            // deny-only; a failed remote mute therefore remains fail-closed until explicitly unmuted.
+            if (mute) {
+                try {
+                    playerManager.setForceMuted(targetId, true);
+                } catch (java.io.IOException persistenceError) {
+                    plugin.getLogger().log(Level.SEVERE,
+                            "Could not persist the local deny before requesting remote mute for " + targetId,
+                            persistenceError);
+                    sender.sendMessage(Component.text(
+                            "Não foi possível persistir a negação local; o mute remoto não foi solicitado.",
+                            NamedTextColor.RED));
+                    return true;
+                }
+            }
+
             UUID operationId = UUID.randomUUID();
             sender.sendMessage(Component.text("Solicitando " + (mute ? "mute" : "unmute")
                     + " ao backend para " + targetName + " (revisão " + revision + ")...", NamedTextColor.YELLOW));
@@ -116,8 +133,9 @@ public final class VoiceChatCommand implements CommandExecutor, TabCompleter {
                                             ? error.getCause() : error;
                                     plugin.getLogger().log(Level.WARNING,
                                             "Could not apply server-side voice moderation for " + targetId, cause);
-                                    sender.sendMessage(Component.text(
-                                            "O backend não confirmou a moderação. O estado local não foi alterado.",
+                                    sender.sendMessage(Component.text(mute
+                                            ? "O backend não confirmou o mute; a negação local permanece ativa por segurança."
+                                            : "O backend não confirmou o unmute; o mute local permanece ativo por segurança.",
                                             NamedTextColor.RED));
                                     return;
                                 }
