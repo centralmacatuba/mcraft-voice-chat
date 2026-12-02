@@ -6,6 +6,7 @@ This document defines the server-to-server contract consumed by the Paper plugin
 
 - Expose both endpoints over HTTPS.
 - Authenticate the Paper server with the configured Bearer token. Use a distinct, high-entropy credential per server installation.
+- Bind each credential to its authorized `serverId` and allowed rooms. The token, access-control, and moderation endpoints must validate every requested server/room pair against the authenticated credential; never trust payload fields alone.
 - Never return the LiveKit API secret.
 - Do not trust public clients to choose arbitrary participant identities, rooms, or server IDs.
 - Apply rate limits and audit administrative moderation changes.
@@ -75,7 +76,7 @@ Body:
 
 The plugin also sends `Idempotency-Key: <operationId>`. The `paper-permission` source represents the player's current eligibility to use voice chat: the player is online on this Paper server and has `mcraftvoice.use`. The plugin sends `allowed=false` both when that permission is revoked and when the player quits, and sends `allowed=true` before provisioning a token after a permitted player enables voice chat. The backend must keep this source separate from moderation, account, and administrative policies: `allowed=true` clears only this source's denial and must never override another active deny.
 
-The backend must authenticate the Paper server and apply an atomic, monotonic revision check scoped by `(authenticatedServerId, room, playerUuid, source)`. Look up an existing operation ID before stale-revision rejection; identical replays are idempotent, while reuse with a different payload is rejected. Persist the permission-source state and accepted revision durably before returning success. A stale revision must not overwrite a newer permission state.
+The backend must authenticate the Paper server and apply an atomic, monotonic revision check scoped by `(authenticatedServerId, room, playerUuid, source)`. Look up an existing operation ID before stale-revision rejection. If the operation is already complete and still represents the latest effective state, return its stored result. If it was recorded but reconciliation is still pending, resume/retry that reconciliation without creating another logical mutation, and return 2xx only after the latest effective state is confirmed. Reuse with a different payload is rejected. Persist the permission-source state and accepted revision durably before returning success. A stale revision must not overwrite a newer permission state.
 
 For `allowed=false`, the backend must persist the admission denial, disconnect/revoke the currently connected LiveKit participant, and prevent token issuance and reconnection while this source remains denied. Return 2xx only after the denial is durable and the LiveKit revocation/disconnect has been accepted and reconciled. If the backend cannot confirm this, return non-2xx. For `allowed=true`, return 2xx only after the source-specific allow state is durable; the token endpoint must still evaluate all other policy sources before issuing a token.
 
@@ -110,7 +111,7 @@ The plugin also sends `Idempotency-Key: <operationId>`. The revision is allocate
 
 Return a 2xx status **only after effective enforcement is confirmed**: the mute policy is durably stored, the LiveKit permission reflects the requested revision (or a newer accepted revision), and all older in-flight effects have completed and been reconciled so none can later overwrite that state. Persisting an outbox event or merely accepting/scheduling a LiveKit request is not enough for 2xx. If the backend cannot confirm effective enforcement, return a non-2xx response; the plugin treats every 2xx as completed enforcement and updates its local mirror, while it leaves the mirror unchanged on every non-2xx response. Return `409 Conflict` for a stale revision (or an operation-ID/revision reuse with a different payload).
 
-The backend must first look up an existing `operationId` in its idempotency record and return its stored result for an identical payload. Only a previously unseen operation proceeds to the revision comparison. It must implement an atomic compare-and-set per `(authenticatedServerId, room, playerUuid)`:
+The backend must first look up an existing `operationId` in its idempotency record. For an identical payload, return the stored result only when the operation is complete and still reflects the latest effective state; if reconciliation is pending, resume it without creating another logical mutation and return 2xx only after confirmation. Only a previously unseen operation proceeds to the revision comparison. Reuse with a different payload is rejected. It must implement an atomic compare-and-set per `(authenticatedServerId, room, playerUuid)`:
 1. validate that the authenticated server may manage the supplied server ID and room;
 2. persist the policy by server, room, and participant UUID together with the highest accepted revision and operation ID;
 3. accept a mutation only when its revision is strictly greater than the stored revision, then atomically persist the revision, operation ID, and desired mute state before applying LiveKit effects;
