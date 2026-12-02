@@ -18,6 +18,8 @@ import org.bukkit.plugin.messaging.PluginMessageListener;
 import org.bukkit.configuration.file.YamlConfiguration;
 import java.io.File;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.util.Base64;
 import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.channels.FileChannel;
 import java.nio.file.Files;
@@ -73,7 +75,7 @@ public final class VoicePlayerManager implements PluginMessageListener, Listener
         this.stateConfig = YamlConfiguration.loadConfiguration(
                 new File(plugin.getDataFolder(), "state.yml"));
         migrateLegacyState();
-        for (String value : stateConfig.getStringList("voice-chat.moderation.muted-players")) {
+        for (String value : stateConfig.getStringList(scopedMutedPlayersPath())) {
             try {
                 forceMuted.add(UUID.fromString(value));
             } catch (IllegalArgumentException exception) {
@@ -565,7 +567,7 @@ public final class VoicePlayerManager implements PluginMessageListener, Listener
         boolean changed = muted ? updated.add(playerId) : updated.remove(playerId);
         if (!changed) return;
 
-        String path = "voice-chat.moderation.muted-players";
+        String path = scopedMutedPlayersPath();
         List<String> serialized = updated.stream().map(UUID::toString).sorted().toList();
         stateConfig.set(path, serialized);
         try {
@@ -614,6 +616,14 @@ public final class VoicePlayerManager implements PluginMessageListener, Listener
         }
     }
 
+    /** Returns the persisted mute-mirror path for the currently configured server/room scope. */
+    String scopedMutedPlayersPath() {
+        String scope = plugin.getServerId() + "\\u0000" + plugin.getRoomName();
+        String encoded = Base64.getUrlEncoder().withoutPadding()
+                .encodeToString(scope.getBytes(StandardCharsets.UTF_8));
+        return "voice-chat.moderation.scopes." + encoded + ".muted-players";
+    }
+
     /**
      * Moves dynamic recovery/revision/mute data out of config.yml so runtime writes never
      * overwrite administrator edits to endpoint, room, or proximity settings.
@@ -623,9 +633,22 @@ public final class VoicePlayerManager implements PluginMessageListener, Listener
                 "voice-chat.access-control.revisions",
                 "voice-chat.moderation.revisions",
                 REMOTE_ALLOWED_PLAYERS_PATH,
-                PENDING_DENIALS_PATH,
-                "voice-chat.moderation.muted-players");
+                PENDING_DENIALS_PATH);
+        String legacyMutePath = "voice-chat.moderation.muted-players";
+        String scopedMutePath = scopedMutedPlayersPath();
         boolean migrated = false;
+        if (!stateConfig.contains(scopedMutePath) && stateConfig.contains(legacyMutePath)) {
+            stateConfig.set(scopedMutePath, stateConfig.get(legacyMutePath));
+            migrated = true;
+        }
+        if (!stateConfig.contains(scopedMutePath) && plugin.getConfig().contains(legacyMutePath)) {
+            stateConfig.set(scopedMutePath, plugin.getConfig().get(legacyMutePath));
+            migrated = true;
+        }
+        if (stateConfig.contains(legacyMutePath)) {
+            stateConfig.set(legacyMutePath, null);
+            migrated = true;
+        }
         for (String path : legacyPaths) {
             if (!stateConfig.contains(path) && plugin.getConfig().contains(path)) {
                 stateConfig.set(path, plugin.getConfig().get(path));
@@ -639,6 +662,7 @@ public final class VoicePlayerManager implements PluginMessageListener, Listener
             throw new IllegalStateException("Could not migrate durable voice state to state.yml.", exception);
         }
         for (String path : legacyPaths) plugin.getConfig().set(path, null);
+        plugin.getConfig().set(legacyMutePath, null);
         try {
             plugin.saveConfig();
         } catch (RuntimeException exception) {
