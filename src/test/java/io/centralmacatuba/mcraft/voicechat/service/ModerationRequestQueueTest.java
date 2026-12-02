@@ -63,6 +63,32 @@ class ModerationRequestQueueTest {
         first.join();
     }
 
+
+    @Test
+    void cancellingReturnedFutureDoesNotReleaseUnderlyingQueue() {
+        ModerationRequestQueue queue = new ModerationRequestQueue();
+        UUID player = UUID.randomUUID();
+        CompletableFuture<Void> firstGate = new CompletableFuture<>();
+        List<String> calls = new ArrayList<>();
+
+        CompletableFuture<Void> first = queue.submit(player, () -> {
+            calls.add("first");
+            return firstGate;
+        });
+        CompletableFuture<Void> second = queue.submit(player, () -> {
+            calls.add("second");
+            return CompletableFuture.completedFuture(null);
+        });
+
+        assertTrue(first.cancel(true));
+        assertEquals(List.of("first"), calls);
+        assertFalse(second.isDone());
+
+        firstGate.complete(null);
+        second.join();
+        assertEquals(List.of("first", "second"), calls);
+    }
+
     @Test
     void acceptsImmediatelyCompletedRequestsWithoutRecursiveMapMutation() {
         ModerationRequestQueue queue = new ModerationRequestQueue();
