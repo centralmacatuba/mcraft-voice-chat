@@ -356,10 +356,13 @@ class VoicePlayerManagerPermissionTest {
 
 
     @Test
-    void failsClosedAndDoesNotRequestTokenWhenPermissionGrantCannotBeSynchronized() throws Exception {
+    void failsClosedAndReconcilesAnUncertainGrantWithADenial() throws Exception {
         AtomicInteger tokenRequests = new AtomicInteger();
-        VoiceAccessProvider accessProvider = (uuid, serverId, room, allowed, revision, operationId) ->
-                CompletableFuture.failedFuture(new IllegalStateException("backend unavailable"));
+        List<Boolean> allowedStates = new ArrayList<>();
+        VoiceAccessProvider accessProvider = (uuid, serverId, room, allowed, revision, operationId) -> {
+            allowedStates.add(allowed);
+            return CompletableFuture.failedFuture(new IllegalStateException("backend unavailable"));
+        };
         VoicePlayerManager manager = new VoicePlayerManager(plugin,
                 (uuid, username, serverId, room, forceMuted) -> {
                     tokenRequests.incrementAndGet();
@@ -373,6 +376,12 @@ class VoicePlayerManagerPermissionTest {
 
         assertEquals(0, tokenRequests.get());
         assertTrue(manager.getActivePlayers().isEmpty());
+        assertEquals(List.of(true), allowedStates);
+
+        for (int tick = 0; tick < 110; tick++) server.getScheduler().performOneTick();
+        assertEquals(List.of(true, false), allowedStates,
+                "An uncertain grant must be followed by a fresh denial before another token can be issued.");
+        assertEquals(0, tokenRequests.get());
     }
 
 
