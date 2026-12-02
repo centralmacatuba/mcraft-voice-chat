@@ -43,7 +43,7 @@ public final class VoicePlayerManager implements PluginMessageListener, Listener
     private static final String REMOTE_ALLOWED_PLAYERS_PATH = "voice-chat.access-control.remote-allowed-players";
     private static final String PENDING_DENIALS_PATH = "voice-chat.access-control.pending-denials";
     private final McraftVoiceChatPlugin plugin;
-    private final VoiceTokenProvider tokenProvider;
+    private VoiceTokenProvider tokenProvider;
     private final VoiceAccessProvider accessProvider;
     private final Map<UUID, Player> activePlayers = new HashMap<>();
     private final Map<UUID, Long> pendingRequests = new HashMap<>();
@@ -75,6 +75,11 @@ public final class VoicePlayerManager implements PluginMessageListener, Listener
                 plugin.getLogger().warning("Ignoring invalid UUID in voice-chat.moderation.muted-players.");
             }
         }
+    }
+
+    /** Supplies the token provider after startup recovery has run. */
+    public void setTokenProvider(VoiceTokenProvider tokenProvider) {
+        this.tokenProvider = tokenProvider;
     }
 
     @Override
