@@ -40,6 +40,38 @@ class VoicePlayerManagerPermissionTest {
     }
 
     @Test
+    void pendingMuteInvalidatesAnInFlightUnmutedTokenBeforeSessionActivation() throws Exception {
+        Player player = addVoicePlayer();
+        List<Boolean> forceMutedRequests = new ArrayList<>();
+        List<CompletableFuture<VoiceCredentials>> responses = new ArrayList<>();
+        VoicePlayerManager manager = new VoicePlayerManager(plugin,
+                (uuid, username, serverId, room, forceMuted) -> {
+                    forceMutedRequests.add(forceMuted);
+                    CompletableFuture<VoiceCredentials> response = new CompletableFuture<>();
+                    responses.add(response);
+                    return response;
+                });
+
+        manager.onPluginMessageReceived(VoiceMessageCodec.CHANNEL, player,
+                VoiceMessageCodec.encode("enable", new JsonObject()));
+        assertEquals(List.of(false), forceMutedRequests);
+
+        manager.setForceMuted(player.getUniqueId(), true);
+        responses.get(0).complete(credentials());
+        server.getScheduler().performOneTick();
+
+        assertEquals(List.of(false, true), forceMutedRequests,
+                "A pending local deny must force token provisioning to be repeated with forceMuted=true.");
+        assertTrue(manager.getActivePlayers().isEmpty(),
+                "The stale unmuted token must not activate a voice session.");
+
+        responses.get(1).complete(credentials());
+        server.getScheduler().performOneTick();
+        assertEquals(1, manager.getActivePlayers().size());
+        assertTrue(manager.isForceMuted(player.getUniqueId()));
+    }
+
+    @Test
     void removesAnActiveSessionWhenUsePermissionIsRevoked() throws Exception {
         Player player = addVoicePlayer();
         VoicePlayerManager manager = new VoicePlayerManager(plugin,
