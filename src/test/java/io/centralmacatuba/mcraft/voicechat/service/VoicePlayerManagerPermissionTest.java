@@ -147,6 +147,24 @@ class VoicePlayerManagerPermissionTest {
     }
 
     @Test
+    void localMuteMirrorDoesNotLeakAcrossServerRoomScopes() throws Exception {
+        UUID playerId = UUID.randomUUID();
+        VoicePlayerManager firstScope = new VoicePlayerManager(plugin,
+                (uuid, username, serverId, room, forceMuted) -> CompletableFuture.completedFuture(credentials()));
+        firstScope.setForceMuted(playerId, true);
+        String firstScopePath = firstScope.scopedMutedPlayersPath();
+
+        plugin.getConfig().set("voice-chat.session.room", "another-room");
+        VoicePlayerManager secondScope = new VoicePlayerManager(plugin,
+                (uuid, username, serverId, room, forceMuted) -> CompletableFuture.completedFuture(credentials()));
+
+        assertNotEquals(firstScopePath, secondScope.scopedMutedPlayersPath());
+        assertTrue(firstScope.isForceMuted(playerId));
+        assertFalse(secondScope.isForceMuted(playerId),
+                "A mute in one LiveKit server/room scope must not affect another scope.");
+    }
+
+    @Test
     void persistsLocalMuteMirrorOnlyAfterWritingConfig() throws Exception {
         VoicePlayerManager manager = new VoicePlayerManager(plugin,
                 (uuid, username, serverId, room, forceMuted) -> CompletableFuture.completedFuture(credentials()));
