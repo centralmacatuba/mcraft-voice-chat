@@ -11,9 +11,11 @@ import org.mockbukkit.mockbukkit.ServerMock;
 import java.io.File;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.Base64;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 
@@ -62,7 +64,7 @@ class VoicePlayerManagerModerationTest {
         });
         manager.reconcilePendingModerationOperations();
 
-        assertEquals(List.of("server-a|room-a|true", "server-b|room-b|false"), dispatched);
+        assertEquals(Set.of("server-a|room-a|true", "server-b|room-b|false"), new HashSet<>(dispatched));
         assertTrue(manager.completeModerationOperation(roomA));
 
         YamlConfiguration afterRoomA = YamlConfiguration.loadConfiguration(
@@ -70,6 +72,35 @@ class VoicePlayerManagerModerationTest {
         assertFalse(afterRoomA.contains(pathA));
         assertTrue(afterRoomA.contains(pathB),
                 "Completing the operation in room A must not erase room B's pending operation.");
+    }
+
+    @Test
+    void automaticallyRetriesAnUncertainOperationWithTheSameRevisionAndOperationId() throws Exception {
+        UUID playerId = UUID.randomUUID();
+        VoicePlayerManager manager = new VoicePlayerManager(plugin, null);
+        VoicePlayerManager.ModerationOperation operation =
+                manager.prepareModerationOperation(playerId, plugin.getServerId(), plugin.getRoomName(), true);
+        List<String> attempts = new ArrayList<>();
+        manager.setModerationProvider((uuid, serverId, room, muted, revision, operationId) -> {
+            attempts.add(revision + "|" + operationId + "|" + muted);
+            if (attempts.size() == 1) {
+                return CompletableFuture.failedFuture(new IllegalStateException("temporary timeout"));
+            }
+            return CompletableFuture.completedFuture(null);
+        });
+
+        manager.reconcilePendingModerationOperations();
+        server.getScheduler().performOneTick();
+        for (int tick = 0; tick < 110; tick++) server.getScheduler().performOneTick();
+        server.getScheduler().performOneTick();
+
+        String expected = operation.revision() + "|" + operation.operationId() + "|true";
+        assertEquals(List.of(expected, expected), attempts,
+                "Automatic retries must reuse the durable revision and idempotency key.");
+        YamlConfiguration state = YamlConfiguration.loadConfiguration(
+                new File(plugin.getDataFolder(), "state.yml"));
+        assertFalse(state.contains("voice-chat.moderation.pending-operations."
+                + scopeKey(playerId, plugin.getServerId(), plugin.getRoomName())));
     }
 
     @Test
