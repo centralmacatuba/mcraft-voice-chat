@@ -103,7 +103,7 @@ public final class VoicePlayerManager implements PluginMessageListener, Listener
     private final Map<UUID, Long> permissionRetryAfter = new HashMap<>();
     private final Map<UUID, Integer> permissionRetryAttempts = new HashMap<>();
     private final Map<String, Integer> recoveredAccessRetryAttempts = new HashMap<>();
-    private final Map<UUID, Integer> moderationRetryAttempts = new HashMap<>();
+    private final Map<String, Integer> moderationRetryAttempts = new HashMap<>();
     private final AtomicLong requestSequence = new AtomicLong();
 
     public VoicePlayerManager(McraftVoiceChatPlugin plugin, VoiceTokenProvider tokenProvider) {
