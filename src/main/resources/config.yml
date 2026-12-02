@@ -3,7 +3,7 @@ voice-chat:
   token-provider:
     endpoint: ""
     # Environment-variable name only; never place the bearer credential in this YAML file.
-    bearer-token-env: "MCRAFT_VOICE_BACKEND_TOKEN"
+    bearer-token-env: "MCRAFT_VOICE_BACKEND_TOKEN" # pragma: allowlist secret
     request-timeout-seconds: 10
     max-token-lifetime-seconds: 600
     # Explicit local testing opt-in only; production should always use WSS.
