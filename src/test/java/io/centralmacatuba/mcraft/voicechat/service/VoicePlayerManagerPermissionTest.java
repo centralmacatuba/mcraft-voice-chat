@@ -18,6 +18,8 @@ import java.util.ArrayList;
 import java.util.Base64;
 import java.util.HashSet;
 import java.util.List;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
@@ -591,11 +593,11 @@ class VoicePlayerManagerPermissionTest {
                 accessMarker(playerId, "server-a", "room-a", 2L, UUID.randomUUID()),
                 accessMarker(playerId, "server-b", "room-b", 4L, UUID.randomUUID())));
         state.save(new File(plugin.getDataFolder(), "state.yml"));
-        List<String> deniedScopes = new ArrayList<>();
+        Map<String, Long> denialRevisions = new HashMap<>();
         VoiceAccessProvider accessProvider = (uuid, serverId, room, allowed, revision, operationId) -> {
             assertEquals(playerId, uuid);
             assertFalse(allowed);
-            deniedScopes.add(serverId + "|" + room);
+            denialRevisions.put(serverId + "|" + room, revision);
             return CompletableFuture.completedFuture(null);
         };
 
@@ -603,7 +605,9 @@ class VoicePlayerManagerPermissionTest {
                 (uuid, username, serverId, room, forceMuted) -> CompletableFuture.completedFuture(credentials()),
                 accessProvider);
         manager.reconcilePendingAccessDenials();
-        assertEquals(Set.of("server-a|room-a", "server-b|room-b"), new HashSet<>(deniedScopes));
+        assertEquals(Set.of("server-a|room-a", "server-b|room-b"), denialRevisions.keySet());
+        assertTrue(denialRevisions.get("server-a|room-a") > 2L);
+        assertTrue(denialRevisions.get("server-b|room-b") > 4L);
         server.getScheduler().performOneTick();
 
         YamlConfiguration reconciled = YamlConfiguration.loadConfiguration(
@@ -650,10 +654,12 @@ class VoicePlayerManagerPermissionTest {
                 List.of(accessMarker(playerId, "persisted-server", "persisted-room", 3L, UUID.randomUUID())));
         state.save(new File(plugin.getDataFolder(), "state.yml"));
         List<String> sentScopes = new ArrayList<>();
+        List<Long> sentRevisions = new ArrayList<>();
         VoiceAccessProvider accessProvider = (uuid, serverId, room, allowed, revision, operationId) -> {
             assertEquals(playerId, uuid);
             assertFalse(allowed);
             sentScopes.add(serverId + "|" + room);
+            sentRevisions.add(revision);
             return CompletableFuture.completedFuture(null);
         };
 
@@ -665,6 +671,8 @@ class VoicePlayerManagerPermissionTest {
         shuttingDown.shutdown();
 
         assertEquals(List.of("persisted-server|persisted-room"), sentScopes);
+        assertTrue(sentRevisions.get(0) > 3L,
+                "Shutdown revocation must use a revision newer than the persisted grant.");
         YamlConfiguration afterShutdown = YamlConfiguration.loadConfiguration(
                 new File(plugin.getDataFolder(), "state.yml"));
         assertEquals(1, afterShutdown.getStringList("voice-chat.access-control.pending-denial-scopes").size());
@@ -674,6 +682,8 @@ class VoicePlayerManagerPermissionTest {
                 accessProvider);
         restarted.reconcilePendingAccessDenials();
         assertEquals(List.of("persisted-server|persisted-room", "persisted-server|persisted-room"), sentScopes);
+        assertTrue(sentRevisions.get(1) > sentRevisions.get(0),
+                "Startup reconciliation must allocate a fresh revision after the shutdown attempt.");
         server.getScheduler().performOneTick();
 
         YamlConfiguration afterReconciliation = YamlConfiguration.loadConfiguration(
