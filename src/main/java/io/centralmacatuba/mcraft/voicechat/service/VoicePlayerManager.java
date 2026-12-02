@@ -64,6 +64,12 @@ public final class VoicePlayerManager implements PluginMessageListener, Listener
                     Long.parseLong(fields[3]), UUID.fromString(fields[4]));
         }
     }
+    private static String moderationScopeKey(UUID playerId, String serverId, String room) {
+        Base64.Encoder encoder = Base64.getUrlEncoder().withoutPadding();
+        return playerId + "|" + encoder.encodeToString(serverId.getBytes(StandardCharsets.UTF_8))
+                + "|" + encoder.encodeToString(room.getBytes(StandardCharsets.UTF_8));
+    }
+
     private static final long FAILURE_COOLDOWN_MILLIS = 5_000L;
     private static final long REQUEST_COOLDOWN_MILLIS = 1_500L;
     private static final long MALFORMED_LOG_INTERVAL_MILLIS = 30_000L;
@@ -585,7 +591,8 @@ public final class VoicePlayerManager implements PluginMessageListener, Listener
     public ModerationOperation prepareModerationOperation(UUID playerId, String serverId, String room,
                                                           boolean muted) throws IOException {
         String revisionPath = "voice-chat.moderation.revisions." + playerId;
-        String operationPath = PENDING_MODERATION_OPERATIONS_PATH + "." + playerId;
+        String operationKey = moderationScopeKey(playerId, serverId, room);
+        String operationPath = PENDING_MODERATION_OPERATIONS_PATH + "." + operationKey;
         String mutePath = scopedMutedPlayersPath(serverId, room);
         long current = stateConfig.getLong(revisionPath, 0L);
         if (current == Long.MAX_VALUE) {
@@ -600,6 +607,7 @@ public final class VoicePlayerManager implements PluginMessageListener, Listener
         stateConfig.set(revisionPath, revision);
         stateConfig.set(operationPath, null);
         stateConfig.createSection(operationPath, Map.of(
+                "player-id", playerId.toString(),
                 "server-id", serverId,
                 "room", room,
                 "muted", muted,
@@ -619,7 +627,7 @@ public final class VoicePlayerManager implements PluginMessageListener, Listener
             throw exception;
         }
 
-        moderationRetryAttempts.remove(playerId);
+        moderationRetryAttempts.remove(operationKey);
         if (muted && isCurrentModerationScope(serverId, room)) {
             forceMuted.add(playerId);
             lastNearbyPayloads.clear();
@@ -632,7 +640,8 @@ public final class VoicePlayerManager implements PluginMessageListener, Listener
      * completion from an older queued mutation cannot overwrite a newer local policy.
      */
     public boolean completeModerationOperation(ModerationOperation operation) throws IOException {
-        String operationPath = PENDING_MODERATION_OPERATIONS_PATH + "." + operation.playerId();
+        String operationPath = PENDING_MODERATION_OPERATIONS_PATH + "."
+                + moderationScopeKey(operation.playerId(), operation.serverId(), operation.room());
         var pending = stateConfig.getConfigurationSection(operationPath);
         if (pending == null
                 || pending.getLong("revision", -1L) != operation.revision()
@@ -670,7 +679,8 @@ public final class VoicePlayerManager implements PluginMessageListener, Listener
             }
             lastNearbyPayloads.clear();
         }
-        moderationRetryAttempts.remove(operation.playerId());
+        moderationRetryAttempts.remove(moderationScopeKey(
+                operation.playerId(), operation.serverId(), operation.room()));
         return true;
     }
 
@@ -679,11 +689,14 @@ public final class VoicePlayerManager implements PluginMessageListener, Listener
         if (moderationProvider == null) return;
         var pendingOperations = stateConfig.getConfigurationSection(PENDING_MODERATION_OPERATIONS_PATH);
         if (pendingOperations == null) return;
-        for (String playerKey : pendingOperations.getKeys(false)) {
+        for (String operationKey : pendingOperations.getKeys(false)) {
             try {
-                UUID playerId = UUID.fromString(playerKey);
-                var pending = pendingOperations.getConfigurationSection(playerKey);
+                var pending = pendingOperations.getConfigurationSection(operationKey);
                 if (pending == null) continue;
+                String playerIdValue = pending.getString("player-id");
+                UUID playerId = playerIdValue == null
+                        ? UUID.fromString(operationKey)
+                        : UUID.fromString(playerIdValue);
                 ModerationOperation operation = new ModerationOperation(
                         playerId,
                         pending.getString("server-id", ""),
@@ -763,15 +776,17 @@ public final class VoicePlayerManager implements PluginMessageListener, Listener
     }
 
     private boolean isPendingModerationOperationCurrent(ModerationOperation operation) {
-        var pending = stateConfig.getConfigurationSection(
-                PENDING_MODERATION_OPERATIONS_PATH + "." + operation.playerId());
+        var pending = stateConfig.getConfigurationSection(PENDING_MODERATION_OPERATIONS_PATH + "."
+                + moderationScopeKey(operation.playerId(), operation.serverId(), operation.room()));
         return pending != null
                 && pending.getLong("revision", -1L) == operation.revision()
                 && operation.operationId().toString().equals(pending.getString("operation-id"));
     }
 
     private void scheduleModerationRetry(ModerationOperation operation) {
-        int attempt = moderationRetryAttempts.merge(operation.playerId(), 1, Integer::sum);
+        String operationKey = moderationScopeKey(
+                operation.playerId(), operation.serverId(), operation.room());
+        int attempt = moderationRetryAttempts.merge(operationKey, 1, Integer::sum);
         long multiplier = 1L << Math.min(attempt - 1, 6);
         long retryDelayMillis = Math.min(300_000L, FAILURE_COOLDOWN_MILLIS * multiplier);
         try {
@@ -910,7 +925,7 @@ public final class VoicePlayerManager implements PluginMessageListener, Listener
         List<String> revisionPaths = List.of(
                 "voice-chat.access-control.revisions",
                 "voice-chat.moderation.revisions");
-        boolean migrated = false;
+        boolean migrated = migrateLegacyModerationOperations();
         if (!stateConfig.contains(scopedMutePath) && stateConfig.contains(legacyMutePath)) {
             stateConfig.set(scopedMutePath, stateConfig.get(legacyMutePath));
             migrated = true;
@@ -956,6 +971,39 @@ public final class VoicePlayerManager implements PluginMessageListener, Listener
                     "Voice state was migrated to state.yml, but legacy keys could not be removed from config.yml.",
                     exception);
         }
+    }
+
+    private boolean migrateLegacyModerationOperations() {
+        var operations = stateConfig.getConfigurationSection(PENDING_MODERATION_OPERATIONS_PATH);
+        if (operations == null) return false;
+        boolean migrated = false;
+        for (String legacyKey : new ArrayList<>(operations.getKeys(false))) {
+            if (legacyKey.contains("|")) continue;
+            final UUID playerId;
+            try {
+                playerId = UUID.fromString(legacyKey);
+            } catch (IllegalArgumentException ignored) {
+                continue;
+            }
+            var pending = operations.getConfigurationSection(legacyKey);
+            if (pending == null) continue;
+            String serverId = pending.getString("server-id", "");
+            String room = pending.getString("room", "");
+            if (serverId.isBlank() || room.isBlank()) {
+                plugin.getLogger().warning("Preserving an invalid legacy pending moderation operation in state.yml.");
+                continue;
+            }
+            String scopedKey = moderationScopeKey(playerId, serverId, room);
+            String scopedPath = PENDING_MODERATION_OPERATIONS_PATH + "." + scopedKey;
+            if (!stateConfig.contains(scopedPath)) {
+                Map<String, Object> values = new HashMap<>(pending.getValues(false));
+                values.put("player-id", playerId.toString());
+                stateConfig.createSection(scopedPath, values);
+            }
+            stateConfig.set(PENDING_MODERATION_OPERATIONS_PATH + "." + legacyKey, null);
+            migrated = true;
+        }
+        return migrated;
     }
 
     private boolean migrateLegacyAccessIds(String oldPath, String legacyPath) {
