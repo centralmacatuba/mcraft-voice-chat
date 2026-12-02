@@ -549,7 +549,7 @@ public final class VoicePlayerManager implements PluginMessageListener, Listener
         Object previousMuteMirror = stateConfig.get(mutePath);
 
         stateConfig.set(revisionPath, revision);
-        stateConfig.set(operationPath, Map.of(
+        stateConfig.createSection(operationPath, Map.of(
                 "server-id", serverId,
                 "room", room,
                 "muted", muted,
@@ -564,7 +564,7 @@ public final class VoicePlayerManager implements PluginMessageListener, Listener
             saveStateAtomically();
         } catch (IOException exception) {
             stateConfig.set(revisionPath, previousRevision);
-            stateConfig.set(operationPath, previousOperation);
+            restoreSection(operationPath, previousOperation);
             stateConfig.set(mutePath, previousMuteMirror);
             throw exception;
         }
@@ -700,6 +700,11 @@ public final class VoicePlayerManager implements PluginMessageListener, Listener
                 // The durable outbox is replayed on the next startup.
             }
         });
+    }
+
+    private void restoreSection(String path, Map<String, Object> values) {
+        stateConfig.set(path, null);
+        if (values != null) stateConfig.createSection(path, values);
     }
 
     private Map<String, Object> snapshotSection(String path) {
