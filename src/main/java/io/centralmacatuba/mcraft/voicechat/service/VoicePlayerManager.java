@@ -56,6 +56,7 @@ public final class VoicePlayerManager implements PluginMessageListener, Listener
     private final Map<UUID, Boolean> pendingPermissionStates = new HashMap<>();
     private final Map<UUID, Long> latestPermissionRevisions = new HashMap<>();
     private final Map<UUID, Long> permissionRetryAfter = new HashMap<>();
+    private final Map<UUID, Integer> permissionRetryAttempts = new HashMap<>();
     private final AtomicLong requestSequence = new AtomicLong();
 
     public VoicePlayerManager(McraftVoiceChatPlugin plugin, VoiceTokenProvider tokenProvider) {
@@ -407,6 +408,7 @@ public final class VoicePlayerManager implements PluginMessageListener, Listener
             remotePermissionStates.remove(playerId);
         }
         permissionRetryAfter.remove(playerId);
+        permissionRetryAttempts.remove(playerId);
         if (pendingRequestId == null || !pendingRequestId.equals(pendingRequests.get(playerId))) return;
 
         Player onlinePlayer = Bukkit.getPlayer(playerId);
@@ -423,6 +425,10 @@ public final class VoicePlayerManager implements PluginMessageListener, Listener
     }
 
     private void schedulePermissionRetry(UUID playerId, String playerName) {
+        int attempt = permissionRetryAttempts.merge(playerId, 1, Integer::sum);
+        long multiplier = 1L << Math.min(attempt - 1, 6);
+        long retryDelayMillis = Math.min(300_000L, FAILURE_COOLDOWN_MILLIS * multiplier);
+        permissionRetryAfter.put(playerId, System.currentTimeMillis() + retryDelayMillis);
         try {
             Bukkit.getScheduler().runTaskLater(plugin, () -> {
                 if (!plugin.isEnabled()) return;
@@ -431,12 +437,13 @@ public final class VoicePlayerManager implements PluginMessageListener, Listener
                         && onlinePlayer.hasPermission("mcraftvoice.use")) {
                     // A newly permitted player will synchronize an allow before requesting a token.
                     permissionRetryAfter.remove(playerId);
+                    permissionRetryAttempts.remove(playerId);
                     return;
                 }
                 // The scheduled delay is the retry cooldown; clear the wall-clock guard before retrying.
                 permissionRetryAfter.remove(playerId);
                 syncPermissionState(playerId, false, null, playerName, false);
-            }, FAILURE_COOLDOWN_MILLIS / 50L + 2L);
+            }, (retryDelayMillis + 49L) / 50L + 2L);
         } catch (IllegalPluginAccessException ignored) {
             // Plugin disabled before the retry could be scheduled.
         }
@@ -697,6 +704,7 @@ public final class VoicePlayerManager implements PluginMessageListener, Listener
         pendingPermissionStates.clear();
         latestPermissionRevisions.clear();
         permissionRetryAfter.clear();
+        permissionRetryAttempts.clear();
         forceMuted.clear();
     }
 
