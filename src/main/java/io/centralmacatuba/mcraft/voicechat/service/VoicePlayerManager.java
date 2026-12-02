@@ -530,7 +530,7 @@ public final class VoicePlayerManager implements PluginMessageListener, Listener
         long next = current + 1L;
         stateConfig.set(path, next);
         try {
-            // Atomically replace config.yml so a failed write cannot truncate the last durable revision.
+            // Atomically replace state.yml so a failed write cannot truncate the last durable revision.
             saveStateAtomically();
         } catch (IOException exception) {
             plugin.getLogger().log(Level.SEVERE,
@@ -596,7 +596,7 @@ public final class VoicePlayerManager implements PluginMessageListener, Listener
             } catch (AtomicMoveNotSupportedException exception) {
                 // Revision and revocation state must never fall back to a non-atomic replacement:
                 // a crash during that move could lose the last accepted revision.
-                throw new IOException("The data directory does not support atomic config replacement.", exception);
+                throw new IOException("The data directory does not support atomic state replacement.", exception);
             }
             // The file is already committed after the move. Directory fsync is best-effort because
             // Windows and some filesystems reject opening directories as FileChannels; reporting
@@ -605,7 +605,7 @@ public final class VoicePlayerManager implements PluginMessageListener, Listener
                 directoryChannel.force(true);
             } catch (IOException | UnsupportedOperationException exception) {
                 plugin.getLogger().log(Level.WARNING,
-                        "Could not sync the plugin data directory after an atomic config replacement; "
+                        "Could not sync the plugin data directory after an atomic state replacement; "
                                 + "the file was replaced, but crash durability of the directory entry is reduced.",
                         exception);
             }
