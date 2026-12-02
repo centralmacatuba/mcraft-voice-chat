@@ -748,7 +748,8 @@ class VoicePlayerManagerPermissionTest {
 
     @Test
     void lateRecoveredDenialAcknowledgementCannotEraseANewerGrant() throws Exception {
-        UUID playerId = UUID.randomUUID();
+        Player player = addVoicePlayer();
+        UUID playerId = player.getUniqueId();
         YamlConfiguration state = new YamlConfiguration();
         state.set("voice-chat.access-control.pending-denial-scopes",
                 List.of(accessMarker(playerId, plugin.getServerId(), plugin.getRoomName(), 2L, UUID.randomUUID())));
@@ -768,7 +769,6 @@ class VoicePlayerManagerPermissionTest {
                 (uuid, username, serverId, room, forceMuted) -> CompletableFuture.completedFuture(credentials()),
                 accessProvider);
         manager.reconcilePendingAccessDenials();
-        Player player = addVoicePlayer();
         manager.onPluginMessageReceived(VoiceMessageCodec.CHANNEL, player,
                 VoiceMessageCodec.encode("enable", new JsonObject()));
 
