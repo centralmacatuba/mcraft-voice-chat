@@ -69,6 +69,9 @@ public final class VoiceProximityService {
                 entry.addProperty("username", speaker.getName());
                 nearby.add(entry);
                 if (playerManager.isForceMuted(speakerId)) muted.add(speakerId.toString());
+                // Candidates are already sorted by distance and UUID. Stop after the same
+                // eligible-player cap enforced by sendNearby to avoid building discarded JSON.
+                if (nearby.size() >= VoicePlayerManager.MAX_NEARBY_PLAYERS) break;
             }
             playerManager.sendNearby(listener, nearby, muted);
         }
