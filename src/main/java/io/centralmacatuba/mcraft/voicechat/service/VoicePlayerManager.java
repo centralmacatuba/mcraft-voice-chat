@@ -606,7 +606,7 @@ public final class VoicePlayerManager implements PluginMessageListener, Listener
             saveStateAtomically();
         } catch (IOException exception) {
             stateConfig.set(mutePath, previousMuteMirror);
-            stateConfig.set(operationPath, previousOperation);
+            restoreSection(operationPath, previousOperation);
             throw exception;
         }
 
