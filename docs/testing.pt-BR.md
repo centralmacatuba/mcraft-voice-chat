@@ -91,7 +91,7 @@ Estes testes exigem o endpoint de controle de acesso descrito no contrato do bac
 - Reenvie um `operationId` já registrado depois que uma revisão mais nova tiver sido aceita; confirme que a consulta de idempotência não retorna 2xx até que o estado efetivo mais recente esteja reconciliado, ou retorna não-2xx se não puder confirmá-lo.
 - Envie solicitações para dois UUIDs diferentes; confirme que elas não são serializadas desnecessariamente entre si.
 - Altere o estado de mute enquanto a emissão de token estiver pendente; o plugin deve descartar credenciais com permissões antigas e solicitar um novo token.
-- Faça o endpoint retornar status diferente de 2xx ou expirar; o plugin não deve alterar o estado local nem informar sucesso.
+- Faça o endpoint de moderação retornar status diferente de 2xx ou expirar; o plugin não deve informar sucesso e deve manter a negação local conservadora. Para `mute`, a negação local permanece ativa enquanto a operação durável é repetida; para `unmute`, a negação existente permanece até a confirmação do backend.
 - Simule uma operação de mute/unmute confirmada remotamente, mas com timeout local; confirme que a operação permanece em `state.yml` e é repetida após backoff/reinicialização com a mesma revisão, ID de operação e payload. Confirme que o espelho local só é limpo após a confirmação do unmute.
 
 ## Respostas inválidas e segurança
