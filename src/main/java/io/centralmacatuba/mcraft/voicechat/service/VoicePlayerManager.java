@@ -39,12 +39,15 @@ import java.util.concurrent.atomic.AtomicLong;
 import java.util.logging.Level;
 
 public final class VoicePlayerManager implements PluginMessageListener, Listener {
+    public record ModerationOperation(UUID playerId, String serverId, String room, boolean muted,
+                                      long revision, UUID operationId) { }
     private static final long FAILURE_COOLDOWN_MILLIS = 5_000L;
     private static final long REQUEST_COOLDOWN_MILLIS = 1_500L;
     private static final long MALFORMED_LOG_INTERVAL_MILLIS = 30_000L;
     static final int MAX_NEARBY_PLAYERS = 128;
     private static final String REMOTE_ALLOWED_PLAYERS_PATH = "voice-chat.access-control.remote-allowed-players";
     private static final String PENDING_DENIALS_PATH = "voice-chat.access-control.pending-denials";
+    private static final String PENDING_MODERATION_OPERATIONS_PATH = "voice-chat.moderation.pending-operations";
     private final McraftVoiceChatPlugin plugin;
     private VoiceTokenProvider tokenProvider;
     private final VoiceAccessProvider accessProvider;
@@ -61,6 +64,7 @@ public final class VoicePlayerManager implements PluginMessageListener, Listener
     private final Map<UUID, Long> latestPermissionRevisions = new HashMap<>();
     private final Map<UUID, Long> permissionRetryAfter = new HashMap<>();
     private final Map<UUID, Integer> permissionRetryAttempts = new HashMap<>();
+    private final Map<UUID, Integer> moderationRetryAttempts = new HashMap<>();
     private final AtomicLong requestSequence = new AtomicLong();
 
     public VoicePlayerManager(McraftVoiceChatPlugin plugin, VoiceTokenProvider tokenProvider) {
@@ -520,6 +524,199 @@ public final class VoicePlayerManager implements PluginMessageListener, Listener
     }
 
     /**
+     * Persists the moderation operation before dispatch. A mute is mirrored as a local deny
+     * immediately; an unmute keeps the deny until the backend confirms the same operation.
+     */
+    public ModerationOperation prepareModerationOperation(UUID playerId, String serverId, String room,
+                                                          boolean muted) throws IOException {
+        String revisionPath = "voice-chat.moderation.revisions." + playerId;
+        String operationPath = PENDING_MODERATION_OPERATIONS_PATH + "." + playerId;
+        String mutePath = scopedMutedPlayersPath(serverId, room);
+        long current = stateConfig.getLong(revisionPath, 0L);
+        if (current == Long.MAX_VALUE) {
+            throw new IllegalStateException("Moderation revision counter is exhausted for this player.");
+        }
+        long revision = current + 1L;
+        UUID operationId = UUID.randomUUID();
+        Object previousRevision = stateConfig.get(revisionPath);
+        Object previousOperation = stateConfig.get(operationPath);
+        Object previousMuteMirror = stateConfig.get(mutePath);
+
+        stateConfig.set(revisionPath, revision);
+        stateConfig.set(operationPath, Map.of(
+                "server-id", serverId,
+                "room", room,
+                "muted", muted,
+                "revision", revision,
+                "operation-id", operationId.toString()));
+        if (muted) {
+            Set<String> mutedPlayers = new HashSet<>(stateConfig.getStringList(mutePath));
+            mutedPlayers.add(playerId.toString());
+            stateConfig.set(mutePath, mutedPlayers.stream().sorted().toList());
+        }
+        try {
+            saveStateAtomically();
+        } catch (IOException exception) {
+            stateConfig.set(revisionPath, previousRevision);
+            stateConfig.set(operationPath, previousOperation);
+            stateConfig.set(mutePath, previousMuteMirror);
+            throw exception;
+        }
+
+        if (muted && isCurrentModerationScope(serverId, room)) {
+            forceMuted.add(playerId);
+            lastNearbyPayloads.clear();
+        }
+        return new ModerationOperation(playerId, serverId, room, muted, revision, operationId);
+    }
+
+    /**
+     * Finalizes only the exact operation currently stored in the durable outbox. A late
+     * completion from an older queued mutation cannot overwrite a newer local policy.
+     */
+    public boolean completeModerationOperation(ModerationOperation operation) throws IOException {
+        String operationPath = PENDING_MODERATION_OPERATIONS_PATH + "." + operation.playerId();
+        var pending = stateConfig.getConfigurationSection(operationPath);
+        if (pending == null
+                || pending.getLong("revision", -1L) != operation.revision()
+                || !operation.operationId().toString().equals(pending.getString("operation-id"))
+                || !operation.serverId().equals(pending.getString("server-id"))
+                || !operation.room().equals(pending.getString("room"))
+                || pending.getBoolean("muted") != operation.muted()) {
+            return false;
+        }
+
+        String mutePath = scopedMutedPlayersPath(operation.serverId(), operation.room());
+        Object previousMuteMirror = stateConfig.get(mutePath);
+        Object previousOperation = stateConfig.get(operationPath);
+        Set<String> mutedPlayers = new HashSet<>(stateConfig.getStringList(mutePath));
+        if (operation.muted()) mutedPlayers.add(operation.playerId().toString());
+        else mutedPlayers.remove(operation.playerId().toString());
+        stateConfig.set(mutePath, mutedPlayers.stream().sorted().toList());
+        stateConfig.set(operationPath, null);
+        try {
+            saveStateAtomically();
+        } catch (IOException exception) {
+            stateConfig.set(mutePath, previousMuteMirror);
+            stateConfig.set(operationPath, previousOperation);
+            throw exception;
+        }
+
+        if (isCurrentModerationScope(operation.serverId(), operation.room())) {
+            forceMuted.clear();
+            for (String value : mutedPlayers) {
+                try {
+                    forceMuted.add(UUID.fromString(value));
+                } catch (IllegalArgumentException ignored) {
+                    // Invalid legacy values are ignored by the startup loader as well.
+                }
+            }
+            lastNearbyPayloads.clear();
+        }
+        moderationRetryAttempts.remove(operation.playerId());
+        return true;
+    }
+
+    /** Replays durable mute/unmute operations left incomplete by a timeout or process shutdown. */
+    public void reconcilePendingModerationOperations() {
+        if (plugin.getModerationProvider() == null) return;
+        var pendingOperations = stateConfig.getConfigurationSection(PENDING_MODERATION_OPERATIONS_PATH);
+        if (pendingOperations == null) return;
+        for (String playerKey : pendingOperations.getKeys(false)) {
+            try {
+                UUID playerId = UUID.fromString(playerKey);
+                var pending = pendingOperations.getConfigurationSection(playerKey);
+                if (pending == null) continue;
+                ModerationOperation operation = new ModerationOperation(
+                        playerId,
+                        pending.getString("server-id", ""),
+                        pending.getString("room", ""),
+                        pending.getBoolean("muted"),
+                        pending.getLong("revision", -1L),
+                        UUID.fromString(pending.getString("operation-id", "")));
+                if (!operation.serverId().isBlank() && !operation.room().isBlank()
+                        && operation.revision() > 0) {
+                    dispatchPendingModerationOperation(operation);
+                }
+            } catch (IllegalArgumentException exception) {
+                plugin.getLogger().warning("Ignoring an invalid pending voice moderation operation in state.yml.");
+            }
+        }
+    }
+
+    /** Keep an uncertain operation in the outbox and retry it with the same revision and idempotency key. */
+    public void retryModerationOperation(ModerationOperation operation, Throwable error) {
+        if (error != null) {
+            plugin.getLogger().log(Level.WARNING,
+                    "Voice moderation was not confirmed for " + operation.playerId()
+                            + "; the durable operation will be retried.", error);
+        }
+        scheduleModerationRetry(operation);
+    }
+
+    private void dispatchPendingModerationOperation(ModerationOperation operation) {
+        if (!isPendingModerationOperationCurrent(operation)) return;
+        VoiceModerationProvider provider = plugin.getModerationProvider();
+        if (provider == null) return;
+        final java.util.concurrent.CompletableFuture<Void> request;
+        try {
+            request = provider.setMuted(operation.playerId(), operation.serverId(), operation.room(),
+                    operation.muted(), operation.revision(), operation.operationId());
+        } catch (RuntimeException exception) {
+            scheduleModerationRetry(operation);
+            plugin.getLogger().log(Level.WARNING,
+                    "Could not dispatch pending voice moderation operation for " + operation.playerId(), exception);
+            return;
+        }
+        if (request == null) {
+            scheduleModerationRetry(operation);
+            return;
+        }
+        request.whenComplete((ignored, error) -> {
+            if (!plugin.isEnabled()) return;
+            try {
+                Bukkit.getScheduler().runTask(plugin, () -> {
+                    if (error != null) {
+                        retryModerationOperation(operation, error);
+                        return;
+                    }
+                    try {
+                        if (!completeModerationOperation(operation)) {
+                            plugin.getLogger().fine("Ignoring a superseded voice moderation completion for "
+                                    + operation.playerId() + ".");
+                        }
+                    } catch (IOException persistenceError) {
+                        retryModerationOperation(operation, persistenceError);
+                    }
+                });
+            } catch (IllegalPluginAccessException ignoredException) {
+                // The durable outbox is replayed on the next startup.
+            }
+        });
+    }
+
+    private boolean isPendingModerationOperationCurrent(ModerationOperation operation) {
+        var pending = stateConfig.getConfigurationSection(
+                PENDING_MODERATION_OPERATIONS_PATH + "." + operation.playerId());
+        return pending != null
+                && pending.getLong("revision", -1L) == operation.revision()
+                && operation.operationId().toString().equals(pending.getString("operation-id"));
+    }
+
+    private void scheduleModerationRetry(ModerationOperation operation) {
+        int attempt = moderationRetryAttempts.merge(operation.playerId(), 1, Integer::sum);
+        long multiplier = 1L << Math.min(attempt - 1, 6);
+        long retryDelayMillis = Math.min(300_000L, FAILURE_COOLDOWN_MILLIS * multiplier);
+        try {
+            Bukkit.getScheduler().runTaskLater(plugin,
+                    () -> dispatchPendingModerationOperation(operation),
+                    (retryDelayMillis + 49L) / 50L + 2L);
+        } catch (IllegalPluginAccessException ignored) {
+            // The durable outbox is replayed on the next startup.
+        }
+    }
+
+    /**
      * Allocates and durably stores the next mutation revision before the HTTP request is sent.
      * A skipped revision after a crash is safe; reusing a revision is not.
      */
@@ -618,11 +815,18 @@ public final class VoicePlayerManager implements PluginMessageListener, Listener
 
     /** Returns the persisted mute-mirror path for the currently configured server/room scope. */
     String scopedMutedPlayersPath() {
-        String serverId = plugin.getServerId();
-        String scope = serverId.length() + ":" + serverId + plugin.getRoomName();
+        return scopedMutedPlayersPath(plugin.getServerId(), plugin.getRoomName());
+    }
+
+    private String scopedMutedPlayersPath(String serverId, String room) {
+        String scope = serverId.length() + ":" + serverId + room;
         String encoded = Base64.getUrlEncoder().withoutPadding()
                 .encodeToString(scope.getBytes(StandardCharsets.UTF_8));
         return "voice-chat.moderation.scopes." + encoded + ".muted-players";
+    }
+
+    private boolean isCurrentModerationScope(String serverId, String room) {
+        return serverId.equals(plugin.getServerId()) && room.equals(plugin.getRoomName());
     }
 
     /**
@@ -774,6 +978,7 @@ public final class VoicePlayerManager implements PluginMessageListener, Listener
         latestPermissionRevisions.clear();
         permissionRetryAfter.clear();
         permissionRetryAttempts.clear();
+        moderationRetryAttempts.clear();
         forceMuted.clear();
     }
 
