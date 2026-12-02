@@ -618,7 +618,8 @@ public final class VoicePlayerManager implements PluginMessageListener, Listener
 
     /** Returns the persisted mute-mirror path for the currently configured server/room scope. */
     String scopedMutedPlayersPath() {
-        String scope = plugin.getServerId() + "\\u0000" + plugin.getRoomName();
+        String serverId = plugin.getServerId();
+        String scope = serverId.length() + ":" + serverId + plugin.getRoomName();
         String encoded = Base64.getUrlEncoder().withoutPadding()
                 .encodeToString(scope.getBytes(StandardCharsets.UTF_8));
         return "voice-chat.moderation.scopes." + encoded + ".muted-players";
