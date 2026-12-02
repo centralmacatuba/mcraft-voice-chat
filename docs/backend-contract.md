@@ -135,7 +135,7 @@ The current plugin stores its revision counter in the local Paper configuration,
 
 ### Timeout and unknown outcomes
 
-A client timeout does not prove that the backend rejected or rolled back a mutation. The plugin therefore does not reuse an operation revision: the next command allocates a larger, durably stored revision and uses a new operation ID. If the older request is still running or arrives late, the backend must reject it after a higher revision has been accepted. If the older request actually committed first, the later higher revision supersedes it. Retrying the *same logical operation* must reuse its exact operation ID, revision, and payload; never retry it with a new operation ID at the same revision.
+A client timeout does not prove that the backend rejected or rolled back a mutation. Before dispatch, the plugin persists the pending moderation operation in `state.yml`; after a timeout, uncertain response, local persistence failure, or process restart, it retries the *same logical operation* with the exact same operation ID, revision, and payload, using bounded exponential backoff. A newer command allocates a larger, durably stored revision and a new operation ID, superseding the older pending operation. If the older request is still running or arrives late, the backend must reject it after a higher revision has been accepted. If the older request actually committed first, the later higher revision supersedes it. Never retry an operation with a new operation ID at the same revision.
 
 The per-player queue in the plugin only serializes local dispatch. The backend compare-and-set is the authority that prevents stale remote writes across timeouts, retries, and reconnects.
 
