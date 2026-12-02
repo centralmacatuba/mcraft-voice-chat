@@ -68,9 +68,25 @@ public class McraftVoiceChatPlugin extends JavaPlugin {
             getLogger().warning("Remote voice participant revocation is unavailable until voice-chat.access-control.endpoint is configured.");
         }
 
-        if (accessProvider != null) {
+        String moderationEndpoint = configuredString("voice-chat.moderation.endpoint", "");
+        if (!moderationEndpoint.isBlank() && backendToken != null && !backendToken.isBlank()) {
+            try {
+                moderationProvider = new HttpVoiceModerationProvider(
+                        URI.create(moderationEndpoint), backendToken, Duration.ofSeconds(timeoutSeconds));
+            } catch (IllegalArgumentException exception) {
+                getLogger().severe("Server-side voice moderation is unavailable; verify the HTTPS endpoint and timeout settings.");
+            }
+        } else if (!moderationEndpoint.isBlank()) {
+            getLogger().warning("Pending moderation operations cannot be reconciled until "
+                    + tokenEnvironmentVariable + " is configured.");
+        } else if (isModerated()) {
+            getLogger().warning("Moderation commands are disabled until voice-chat.moderation.endpoint is configured.");
+        }
+
+        if (accessProvider != null || moderationProvider != null) {
             playerManager = new VoicePlayerManager(this, null, accessProvider);
-            playerManager.reconcilePendingAccessDenials();
+            if (accessProvider != null) playerManager.reconcilePendingAccessDenials();
+            if (moderationProvider != null) playerManager.reconcilePendingModerationOperations();
             voiceCommand.setPlayerManager(playerManager);
         }
 
@@ -96,18 +112,6 @@ public class McraftVoiceChatPlugin extends JavaPlugin {
             getLogger().severe("Invalid voice token-provider configuration; verify the HTTPS endpoint and timeout settings.");
             getServer().getPluginManager().disablePlugin(this);
             return;
-        }
-
-        String moderationEndpoint = configuredString("voice-chat.moderation.endpoint", "");
-        if (!moderationEndpoint.isBlank()) {
-            try {
-                moderationProvider = new HttpVoiceModerationProvider(
-                        URI.create(moderationEndpoint), backendToken, Duration.ofSeconds(timeoutSeconds));
-            } catch (IllegalArgumentException exception) {
-                getLogger().severe("Server-side voice moderation is unavailable; verify the HTTPS endpoint and timeout settings.");
-            }
-        } else if (isModerated()) {
-            getLogger().warning("Moderation commands are disabled until voice-chat.moderation.endpoint is configured.");
         }
 
         if (playerManager == null) {
