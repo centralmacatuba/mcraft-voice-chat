@@ -92,6 +92,7 @@ Estes testes exigem o endpoint de controle de acesso descrito no contrato do bac
 - Envie solicitações para dois UUIDs diferentes; confirme que elas não são serializadas desnecessariamente entre si.
 - Altere o estado de mute enquanto a emissão de token estiver pendente; o plugin deve descartar credenciais com permissões antigas e solicitar um novo token.
 - Faça o endpoint retornar status diferente de 2xx ou expirar; o plugin não deve alterar o estado local nem informar sucesso.
+- Simule uma operação de mute/unmute confirmada remotamente, mas com timeout local; confirme que a operação permanece em `state.yml` e é repetida após backoff/reinicialização com a mesma revisão, ID de operação e payload. Confirme que o espelho local só é limpo após a confirmação do unmute.
 
 ## Respostas inválidas e segurança
 
