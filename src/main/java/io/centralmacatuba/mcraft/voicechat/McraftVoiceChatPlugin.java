@@ -52,18 +52,20 @@ public class McraftVoiceChatPlugin extends JavaPlugin {
         // Initialize remote access recovery before checking whether token provisioning is usable.
         // A broken/disabled voice-token service must not prevent persisted remote grants from being revoked.
         String accessEndpoint = configuredString("voice-chat.access-control.endpoint", "");
-        if (!accessEndpoint.isBlank() && backendToken != null && !backendToken.isBlank()) {
+        if (!accessEndpoint.isBlank()) {
             try {
+                URI accessUri = URI.create(accessEndpoint);
+                if (backendToken == null || backendToken.isBlank()) {
+                    throw new IllegalArgumentException("The access-control bearer token is unavailable.");
+                }
                 accessProvider = new HttpVoiceAccessProvider(
-                        URI.create(accessEndpoint), backendToken, Duration.ofSeconds(timeoutSeconds));
+                        accessUri, backendToken, Duration.ofSeconds(timeoutSeconds));
             } catch (IllegalArgumentException exception) {
-                getLogger().severe("Invalid remote voice access-control configuration; verify the HTTPS endpoint and backend token.");
+                getLogger().severe("Invalid or incomplete remote voice access-control configuration; "
+                        + "verify the HTTPS endpoint and " + tokenEnvironmentVariable + ".");
                 getServer().getPluginManager().disablePlugin(this);
                 return;
             }
-        } else if (!accessEndpoint.isBlank()) {
-            getLogger().severe("Remote voice access recovery is pending: configure a valid "
-                    + tokenEnvironmentVariable + " environment variable before enabling access control.");
         } else {
             getLogger().warning("Remote voice participant revocation is unavailable until voice-chat.access-control.endpoint is configured.");
         }
@@ -84,7 +86,14 @@ public class McraftVoiceChatPlugin extends JavaPlugin {
         }
 
         if (accessProvider != null || moderationProvider != null) {
-            playerManager = new VoicePlayerManager(this, null, accessProvider);
+            try {
+                playerManager = new VoicePlayerManager(this, null, accessProvider);
+            } catch (IllegalStateException exception) {
+                getLogger().log(java.util.logging.Level.SEVERE,
+                        "Could not load durable voice state; refusing to start without its recovery data.", exception);
+                getServer().getPluginManager().disablePlugin(this);
+                return;
+            }
             if (moderationProvider != null) {
                 playerManager.setModerationProvider(moderationProvider);
                 playerManager.reconcilePendingModerationOperations();
@@ -112,13 +121,20 @@ public class McraftVoiceChatPlugin extends JavaPlugin {
                 getLogger().warning("Insecure loopback LiveKit WebSocket URLs are enabled for local testing only.");
             }
         } catch (IllegalArgumentException exception) {
+            // Keep the manager and its scheduled recovery alive; only token provisioning is unavailable.
             getLogger().severe("Invalid voice token-provider configuration; verify the HTTPS endpoint and timeout settings.");
-            getServer().getPluginManager().disablePlugin(this);
             return;
         }
 
         if (playerManager == null) {
-            playerManager = new VoicePlayerManager(this, tokenProvider, accessProvider);
+            try {
+                playerManager = new VoicePlayerManager(this, tokenProvider, accessProvider);
+            } catch (IllegalStateException exception) {
+                getLogger().log(java.util.logging.Level.SEVERE,
+                        "Could not load durable voice state; refusing to start without its recovery data.", exception);
+                getServer().getPluginManager().disablePlugin(this);
+                return;
+            }
             voiceCommand.setPlayerManager(playerManager);
         } else {
             playerManager.setTokenProvider(tokenProvider);
