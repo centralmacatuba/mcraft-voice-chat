@@ -76,6 +76,31 @@ class VoicePlayerManagerPermissionTest {
     }
 
     @Test
+    void migratesLegacyDynamicStateOutOfConfigWithoutLosingRevisionsOrMutePolicy() throws Exception {
+        UUID playerId = UUID.randomUUID();
+        plugin.getConfig().set("voice-chat.moderation.revisions." + playerId, 5L);
+        plugin.getConfig().set("voice-chat.moderation.muted-players", List.of(playerId.toString()));
+        plugin.getConfig().set("voice-chat.session.room", "administrator-edited-room");
+        plugin.saveConfig();
+
+        VoicePlayerManager manager = new VoicePlayerManager(plugin,
+                (uuid, username, serverId, room, forceMuted) -> CompletableFuture.completedFuture(credentials()));
+
+        assertEquals(6L, manager.allocateModerationRevision(playerId));
+        assertTrue(manager.isForceMuted(playerId));
+        YamlConfiguration state = YamlConfiguration.loadConfiguration(
+                new File(plugin.getDataFolder(), "state.yml"));
+        assertEquals(6L, state.getLong("voice-chat.moderation.revisions." + playerId));
+        assertTrue(state.getStringList("voice-chat.moderation.muted-players").contains(playerId.toString()));
+
+        YamlConfiguration config = YamlConfiguration.loadConfiguration(
+                new File(plugin.getDataFolder(), "config.yml"));
+        assertEquals("administrator-edited-room", config.getString("voice-chat.session.room"));
+        assertFalse(config.contains("voice-chat.moderation.revisions"));
+        assertFalse(config.contains("voice-chat.moderation.muted-players"));
+    }
+
+    @Test
     void persistsMonotonicModerationRevisionsBeforeReturning() {
         VoicePlayerManager manager = new VoicePlayerManager(plugin,
                 (uuid, username, serverId, room, forceMuted) -> CompletableFuture.completedFuture(credentials()));
@@ -85,7 +110,7 @@ class VoicePlayerManagerPermissionTest {
         assertEquals(2L, manager.allocateModerationRevision(playerId));
 
         YamlConfiguration persisted = YamlConfiguration.loadConfiguration(
-                new File(plugin.getDataFolder(), "config.yml"));
+                new File(plugin.getDataFolder(), "state.yml"));
         assertEquals(2L, persisted.getLong("voice-chat.moderation.revisions." + playerId));
     }
 
@@ -99,7 +124,7 @@ class VoicePlayerManagerPermissionTest {
 
         assertTrue(manager.isForceMuted(playerId));
         YamlConfiguration persisted = YamlConfiguration.loadConfiguration(
-                new File(plugin.getDataFolder(), "config.yml"));
+                new File(plugin.getDataFolder(), "state.yml"));
         assertTrue(persisted.getStringList("voice-chat.moderation.muted-players").contains(playerId.toString()));
     }
 
@@ -277,7 +302,7 @@ class VoicePlayerManagerPermissionTest {
         assertEquals(List.of(true), allowedStates);
 
         player.addAttachment(plugin).setPermission("mcraftvoice.use", false);
-        Path configFile = plugin.getDataFolder().toPath().resolve("config.yml");
+        Path configFile = plugin.getDataFolder().toPath().resolve("state.yml");
         Files.deleteIfExists(configFile);
         Files.createDirectory(configFile);
 
@@ -294,7 +319,7 @@ class VoicePlayerManagerPermissionTest {
         assertEquals(List.of(true, false), allowedStates,
                 "A failed durable revision allocation must be retried after storage recovers.");
         YamlConfiguration persisted = YamlConfiguration.loadConfiguration(
-                new File(plugin.getDataFolder(), "config.yml"));
+                new File(plugin.getDataFolder(), "state.yml"));
         assertEquals(3L, persisted.getLong("voice-chat.access-control.revisions." + player.getUniqueId()),
                 "The failed in-memory allocation may consume a revision, but the retried revision must be newer.");
     }
@@ -359,7 +384,7 @@ class VoicePlayerManagerPermissionTest {
         assertEquals(2L, manager.allocateAccessRevision(playerId));
 
         YamlConfiguration persisted = YamlConfiguration.loadConfiguration(
-                new File(plugin.getDataFolder(), "config.yml"));
+                new File(plugin.getDataFolder(), "state.yml"));
         assertEquals(2L, persisted.getLong("voice-chat.access-control.revisions." + playerId));
     }
 
@@ -420,7 +445,7 @@ class VoicePlayerManagerPermissionTest {
 
         assertEquals(List.of(false), sentStates, "Shutdown must attempt to deny any previously granted participant.");
         YamlConfiguration afterShutdown = YamlConfiguration.loadConfiguration(
-                new File(plugin.getDataFolder(), "config.yml"));
+                new File(plugin.getDataFolder(), "state.yml"));
         assertTrue(afterShutdown.getStringList("voice-chat.access-control.pending-denials")
                 .contains(playerId.toString()), "The denial outbox must survive process shutdown.");
 
@@ -433,7 +458,7 @@ class VoicePlayerManagerPermissionTest {
         server.getScheduler().performOneTick();
 
         YamlConfiguration afterReconciliation = YamlConfiguration.loadConfiguration(
-                new File(plugin.getDataFolder(), "config.yml"));
+                new File(plugin.getDataFolder(), "state.yml"));
         assertFalse(afterReconciliation.getStringList("voice-chat.access-control.pending-denials")
                 .contains(playerId.toString()));
         assertFalse(afterReconciliation.getStringList("voice-chat.access-control.remote-allowed-players")
