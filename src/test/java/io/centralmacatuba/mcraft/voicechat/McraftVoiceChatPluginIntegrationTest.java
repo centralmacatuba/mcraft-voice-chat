@@ -89,7 +89,8 @@ class McraftVoiceChatPluginIntegrationTest {
 
     private static String validBearerTokenEnvironmentVariable() {
         return System.getenv().entrySet().stream()
-                .filter(entry -> entry.getValue() != null
+                .filter(entry -> !entry.getKey().matches("(?i).*(TOKEN|KEY|SECRET|PASSWORD).*")
+                        && entry.getValue() != null
                         && entry.getValue().matches("[A-Za-z0-9\\-._~+/]+=*"))
                 .map(java.util.Map.Entry::getKey)
                 .findFirst()
