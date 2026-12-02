@@ -119,9 +119,9 @@ public final class VoiceChatCommand implements CommandExecutor, TabCompleter {
                                     Throwable cause = error instanceof CompletionException && error.getCause() != null
                                             ? error.getCause() : error;
                                     playerManager.retryModerationOperation(operation, cause);
-                                    sender.sendMessage(Component.text(mute
-                                            ? "O backend não confirmou o mute; a negação local permanece ativa e a operação será repetida."
-                                            : "O backend não confirmou o unmute; o mute local permanece ativo e a operação será repetida.",
+                                    sender.sendMessage(Component.text(
+                                            "O backend não confirmou a moderação; a negação local conservadora foi mantida. "
+                                                    + "A operação pendente mais recente será reconciliada automaticamente.",
                                             NamedTextColor.RED));
                                     return;
                                 }
