@@ -51,6 +51,7 @@ public final class VoicePlayerManager implements PluginMessageListener, Listener
     private final McraftVoiceChatPlugin plugin;
     private VoiceTokenProvider tokenProvider;
     private final VoiceAccessProvider accessProvider;
+    private VoiceModerationProvider moderationProvider;
     private final YamlConfiguration stateConfig;
     private final Map<UUID, Player> activePlayers = new HashMap<>();
     private final Map<UUID, Long> pendingRequests = new HashMap<>();
@@ -86,6 +87,11 @@ public final class VoicePlayerManager implements PluginMessageListener, Listener
                 plugin.getLogger().warning("Ignoring invalid UUID in voice-chat.moderation.muted-players.");
             }
         }
+    }
+
+    /** Supplies the moderation provider before replaying durable pending operations. */
+    public void setModerationProvider(VoiceModerationProvider moderationProvider) {
+        this.moderationProvider = moderationProvider;
     }
 
     /** Supplies the token provider after startup recovery has run. */
@@ -620,7 +626,7 @@ public final class VoicePlayerManager implements PluginMessageListener, Listener
 
     /** Replays durable mute/unmute operations left incomplete by a timeout or process shutdown. */
     public void reconcilePendingModerationOperations() {
-        if (plugin.getModerationProvider() == null) return;
+        if (moderationProvider == null) return;
         var pendingOperations = stateConfig.getConfigurationSection(PENDING_MODERATION_OPERATIONS_PATH);
         if (pendingOperations == null) return;
         for (String playerKey : pendingOperations.getKeys(false)) {
@@ -657,7 +663,7 @@ public final class VoicePlayerManager implements PluginMessageListener, Listener
 
     private void dispatchPendingModerationOperation(ModerationOperation operation) {
         if (!isPendingModerationOperationCurrent(operation)) return;
-        VoiceModerationProvider provider = plugin.getModerationProvider();
+        VoiceModerationProvider provider = moderationProvider;
         if (provider == null) return;
         final java.util.concurrent.CompletableFuture<Void> request;
         try {
