@@ -1195,7 +1195,7 @@ public final class VoicePlayerManager implements PluginMessageListener, Listener
                         + " has no server/room scope; attempting a denial in the current scope while retaining "
                         + "the marker for manual review.");
                 dispatchRecoveredDenial(new AccessMarker(playerId, plugin.getServerId(), plugin.getRoomName(),
-                        0L, new UUID(0L, 0L)), true);
+                        0L, new UUID(0L, 0L)), true, false);
             } catch (IllegalArgumentException exception) {
                 plugin.getLogger().warning("Ignoring an invalid UUID in legacy voice access recovery state.");
             }
