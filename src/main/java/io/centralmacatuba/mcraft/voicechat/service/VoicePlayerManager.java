@@ -539,7 +539,7 @@ public final class VoicePlayerManager implements PluginMessageListener, Listener
         long revision = current + 1L;
         UUID operationId = UUID.randomUUID();
         Object previousRevision = stateConfig.get(revisionPath);
-        Object previousOperation = stateConfig.get(operationPath);
+        Map<String, Object> previousOperation = snapshotSection(operationPath);
         Object previousMuteMirror = stateConfig.get(mutePath);
 
         stateConfig.set(revisionPath, revision);
@@ -563,6 +563,7 @@ public final class VoicePlayerManager implements PluginMessageListener, Listener
             throw exception;
         }
 
+        moderationRetryAttempts.remove(playerId);
         if (muted && isCurrentModerationScope(serverId, room)) {
             forceMuted.add(playerId);
             lastNearbyPayloads.clear();
@@ -693,6 +694,11 @@ public final class VoicePlayerManager implements PluginMessageListener, Listener
                 // The durable outbox is replayed on the next startup.
             }
         });
+    }
+
+    private Map<String, Object> snapshotSection(String path) {
+        var section = stateConfig.getConfigurationSection(path);
+        return section == null ? null : new HashMap<>(section.getValues(false));
     }
 
     private boolean isPendingModerationOperationCurrent(ModerationOperation operation) {
