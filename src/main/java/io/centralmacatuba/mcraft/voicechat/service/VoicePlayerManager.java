@@ -39,7 +39,7 @@ public final class VoicePlayerManager implements PluginMessageListener, Listener
     private static final long FAILURE_COOLDOWN_MILLIS = 5_000L;
     private static final long REQUEST_COOLDOWN_MILLIS = 1_500L;
     private static final long MALFORMED_LOG_INTERVAL_MILLIS = 30_000L;
-    private static final int MAX_NEARBY_PLAYERS = 128;
+    static final int MAX_NEARBY_PLAYERS = 128;
     private static final String REMOTE_ALLOWED_PLAYERS_PATH = "voice-chat.access-control.remote-allowed-players";
     private static final String PENDING_DENIALS_PATH = "voice-chat.access-control.pending-denials";
     private final McraftVoiceChatPlugin plugin;
