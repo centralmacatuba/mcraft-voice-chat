@@ -93,12 +93,11 @@ voice-chat:
     permission-check-interval-ticks: 20
   moderation:
     endpoint: "https://backend.example/voice/moderation"
-    muted-players: []
   proximity:
     update-interval-ticks: 10
 ```
 
-Todos os endpoints configurados do backend devem usar HTTPS. A URL LiveKit retornada aos clientes deve usar `wss://`. URLs `ws://` são rejeitadas por padrão; só podem ser habilitadas pela configuração explícita `voice-chat.token-provider.allow-insecure-loopback: true`, e apenas para hosts loopback durante testes locais. Mantenha essa opção como `false` em produção.
+As revisões, o espelho de mute e os marcadores de recuperação de acesso remoto são armazenados separadamente em `state.yml`, gerenciado pelo plugin; não edite esse arquivo manualmente. O estado existente em versões antigas de `config.yml` é migrado automaticamente na inicialização.\n\nTodos os endpoints configurados do backend devem usar HTTPS. A URL LiveKit retornada aos clientes deve usar `wss://`. URLs `ws://` são rejeitadas por padrão; só podem ser habilitadas pela configuração explícita `voice-chat.token-provider.allow-insecure-loopback: true`, e apenas para hosts loopback durante testes locais. Mantenha essa opção como `false` em produção.
 
 O endpoint opcional de controle de acesso deve implementar o contrato versionado e específico por origem em `docs/backend-contract.pt-BR.md`. Quando configurado, o plugin sincroniza `mcraftvoice.use` antes de solicitar um token e envia uma negação durável quando a permissão é revogada ou o jogador sai do servidor. O backend deve serializar alterações de admissão com a emissão de tokens e não pode permitir que essa origem de permissão sobrescreva negações independentes de moderação/administração. As permissões são verificadas independentemente das atualizações de proximidade; o padrão é 20 ticks (1 segundo), limitado a 1..200 ticks. Sem esse endpoint, somente o estado local/pendente é invalidado e a desconexão remota do participante não é garantida.
 
