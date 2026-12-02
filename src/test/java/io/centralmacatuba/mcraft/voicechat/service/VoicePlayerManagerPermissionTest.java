@@ -133,6 +133,68 @@ class VoicePlayerManagerPermissionTest {
     }
 
     @Test
+    void replaysPendingUnmuteAfterRestartAndUpdatesLocalMirrorOnlyAfterConfirmation() throws Exception {
+        UUID playerId = UUID.randomUUID();
+        VoicePlayerManager original = new VoicePlayerManager(plugin,
+                (uuid, username, serverId, room, forceMuted) -> CompletableFuture.completedFuture(credentials()));
+        original.setForceMuted(playerId, true);
+        VoicePlayerManager.ModerationOperation operation = original.prepareModerationOperation(
+                playerId, plugin.getServerId(), plugin.getRoomName(), false);
+        assertTrue(original.isForceMuted(playerId),
+                "An unmute must keep the local deny until the backend confirms.");
+
+        List<VoicePlayerManager.ModerationOperation> replayed = new ArrayList<>();
+        VoiceModerationProvider provider = (uuid, serverId, room, muted, revision, operationId) -> {
+            replayed.add(new VoicePlayerManager.ModerationOperation(
+                    uuid, serverId, room, muted, revision, operationId));
+            return CompletableFuture.completedFuture(null);
+        };
+        VoicePlayerManager restarted = new VoicePlayerManager(plugin,
+                (uuid, username, serverId, room, forceMuted) -> CompletableFuture.completedFuture(credentials()));
+        restarted.setModerationProvider(provider);
+        restarted.reconcilePendingModerationOperations();
+        server.getScheduler().performOneTick();
+
+        assertEquals(List.of(operation), replayed,
+                "Startup must retry the exact persisted revision and idempotency key.");
+        assertFalse(restarted.isForceMuted(playerId),
+                "The local mute mirror is cleared only after the replayed unmute is confirmed.");
+        YamlConfiguration state = YamlConfiguration.loadConfiguration(
+                new File(plugin.getDataFolder(), "state.yml"));
+        assertFalse(state.contains("voice-chat.moderation.pending-operations." + playerId));
+    }
+
+    @Test
+    void retriesTimedOutUnmuteWithSameRevisionAndOperationId() throws Exception {
+        UUID playerId = UUID.randomUUID();
+        VoicePlayerManager manager = new VoicePlayerManager(plugin,
+                (uuid, username, serverId, room, forceMuted) -> CompletableFuture.completedFuture(credentials()));
+        manager.setForceMuted(playerId, true);
+        VoicePlayerManager.ModerationOperation operation = manager.prepareModerationOperation(
+                playerId, plugin.getServerId(), plugin.getRoomName(), false);
+        List<VoicePlayerManager.ModerationOperation> attempts = new ArrayList<>();
+        AtomicInteger calls = new AtomicInteger();
+        manager.setModerationProvider((uuid, serverId, room, muted, revision, operationId) -> {
+            attempts.add(new VoicePlayerManager.ModerationOperation(
+                    uuid, serverId, room, muted, revision, operationId));
+            return calls.incrementAndGet() == 1
+                    ? CompletableFuture.failedFuture(new java.util.concurrent.TimeoutException("simulated timeout"))
+                    : CompletableFuture.completedFuture(null);
+        });
+
+        manager.reconcilePendingModerationOperations();
+        server.getScheduler().performOneTick();
+        assertTrue(manager.isForceMuted(playerId));
+        for (int tick = 0; tick < 110; tick++) server.getScheduler().performOneTick();
+
+        assertEquals(2, attempts.size());
+        assertEquals(operation, attempts.get(0));
+        assertEquals(operation, attempts.get(1),
+                "Retries must reuse the same revision and operation ID for backend idempotency.");
+        assertFalse(manager.isForceMuted(playerId));
+    }
+
+    @Test
     void persistsMonotonicModerationRevisionsBeforeReturning() {
         VoicePlayerManager manager = new VoicePlayerManager(plugin,
                 (uuid, username, serverId, room, forceMuted) -> CompletableFuture.completedFuture(credentials()));
