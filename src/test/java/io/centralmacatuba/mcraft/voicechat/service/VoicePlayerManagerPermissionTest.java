@@ -809,6 +809,46 @@ class VoicePlayerManagerPermissionTest {
                 "A corrupt state file must be preserved for operator recovery, never silently replaced.");
     }
 
+    @Test
+    void discardsScheduledRecoveredDenialAfterANewerGrantSupersedesIt() throws Exception {
+        Player player = addVoicePlayer();
+        UUID playerId = player.getUniqueId();
+        YamlConfiguration state = new YamlConfiguration();
+        state.set("voice-chat.access-control.remote-allowed-scopes",
+                List.of(accessMarker(playerId, plugin.getServerId(), plugin.getRoomName(), 1L, UUID.randomUUID())));
+        state.set("voice-chat.access-control.revisions." + playerId, 1L);
+        state.save(new File(plugin.getDataFolder(), "state.yml"));
+
+        List<Boolean> allowedStates = new ArrayList<>();
+        List<CompletableFuture<Void>> responses = new ArrayList<>();
+        VoiceAccessProvider accessProvider = (uuid, serverId, room, allowed, revision, operationId) -> {
+            allowedStates.add(allowed);
+            CompletableFuture<Void> response = new CompletableFuture<>();
+            responses.add(response);
+            return response;
+        };
+        VoicePlayerManager manager = new VoicePlayerManager(plugin,
+                (uuid, username, serverId, room, forceMuted) -> CompletableFuture.completedFuture(credentials()),
+                accessProvider);
+        manager.reconcilePendingAccessDenials();
+        assertEquals(List.of(false), allowedStates);
+
+        responses.get(0).completeExceptionally(new IllegalStateException("temporary backend failure"));
+        server.getScheduler().performOneTick();
+
+        manager.onPluginMessageReceived(VoiceMessageCodec.CHANNEL, player,
+                VoiceMessageCodec.encode("enable", new JsonObject()));
+        assertEquals(List.of(false, true), allowedStates);
+        responses.get(1).complete(null);
+        server.getScheduler().performOneTick();
+        server.getScheduler().performOneTick();
+
+        for (int tick = 0; tick < 110; tick++) server.getScheduler().performOneTick();
+
+        assertEquals(List.of(false, true), allowedStates,
+                "The stale scheduled denial must not revoke the newer acknowledged grant.");
+    }
+
     private static String accessMarker(UUID playerId, String serverId, String room, long revision, UUID operationId) {
         Base64.Encoder encoder = Base64.getUrlEncoder().withoutPadding();
         return playerId + "|" + encoder.encodeToString(serverId.getBytes(java.nio.charset.StandardCharsets.UTF_8))
