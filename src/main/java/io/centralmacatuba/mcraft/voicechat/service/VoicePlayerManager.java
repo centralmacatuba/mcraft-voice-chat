@@ -1003,7 +1003,10 @@ public final class VoicePlayerManager implements PluginMessageListener, Listener
             if (previousAllowedMarker != null && previousAllowedMarker.revision() <= marker.revision()) {
                 allowedMarkers.remove(key);
             }
-            if (previousDenialMarker != null && previousDenialMarker.revision() <= marker.revision()) {
+            boolean newerGrantMayBeInFlight = previousAllowedMarker != null
+                    && previousAllowedMarker.revision() > marker.revision();
+            if (!newerGrantMayBeInFlight && previousDenialMarker != null
+                    && previousDenialMarker.revision() <= marker.revision()) {
                 pendingDenials.remove(key);
             }
         } else if (previousDenialMarker == null || marker.revision() >= previousDenialMarker.revision()) {
@@ -1034,7 +1037,12 @@ public final class VoicePlayerManager implements PluginMessageListener, Listener
             marker = findPendingDenial(candidate);
             if (marker == null || marker.revision() != candidate.revision()
                     || !marker.operationId().equals(candidate.operationId())) {
-                // A newer grant or denial superseded this scheduled retry.
+                // A newer denial or a confirmed grant superseded this scheduled retry.
+                return;
+            }
+            AccessMarker newerGrant = readAccessMarkers(REMOTE_ALLOWED_SCOPES_PATH).get(candidate.key());
+            if (newerGrant != null && newerGrant.revision() > candidate.revision()) {
+                // Let the newer grant finish; its failure path re-arms the durable denial if needed.
                 return;
             }
         } else {
