@@ -100,8 +100,13 @@ public final class VoiceChatCommand implements CommandExecutor, TabCompleter {
             sender.sendMessage(Component.text("Solicitando " + (mute ? "mute" : "unmute")
                     + " ao backend para " + targetName + " (revisão " + revision + ")...", NamedTextColor.YELLOW));
 
-            moderationQueue.submit(targetId, () -> plugin.getModerationProvider().setMuted(
-                            targetId, plugin.getServerId(), plugin.getRoomName(), mute, revision, operationId))
+            // Capture Bukkit configuration and the provider on the command thread.
+            // ModerationRequestQueue may invoke this supplier later on an HTTP completion thread.
+            final String serverId = plugin.getServerId();
+            final String room = plugin.getRoomName();
+            final var moderationProvider = plugin.getModerationProvider();
+            moderationQueue.submit(targetId, () -> moderationProvider.setMuted(
+                            targetId, serverId, room, mute, revision, operationId))
                     .whenComplete((ignored, error) -> {
                         if (!plugin.isEnabled()) return;
                         try {
