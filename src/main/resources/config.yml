@@ -20,14 +20,10 @@ voice-chat:
     endpoint: ""
     # Permission changes are detected independently of proximity updates; clamped to 1..200 ticks.
     permission-check-interval-ticks: 20
-    # Internal recovery state; maintained automatically and do not edit manually.
-    remote-allowed-players: []
-    pending-denials: []
   moderation:
     # HTTPS endpoint that persists mute policy and updates LiveKit participants.
     # Without it, moderation commands remain unavailable.
     endpoint: ""
-    muted-players: []
   proximity:
     # Clamped by the plugin to 1..1200 ticks (50 ms..60 s).
     update-interval-ticks: 10
