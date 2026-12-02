@@ -577,13 +577,20 @@ public final class VoicePlayerManager implements PluginMessageListener, Listener
             try {
                 Files.move(temporary, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
             } catch (AtomicMoveNotSupportedException exception) {
-                Files.move(temporary, target, StandardCopyOption.REPLACE_EXISTING);
+                // Revision and revocation state must never fall back to a non-atomic replacement:
+                // a crash during that move could lose the last accepted revision.
+                throw new IOException("The data directory does not support atomic config replacement.", exception);
             }
-            // Persist the directory entry as well as file contents before a revision is dispatched.
+            // The file is already committed after the move. Directory fsync is best-effort because
+            // Windows and some filesystems reject opening directories as FileChannels; reporting
+            // failure here would roll back memory while leaving the new file on disk.
             try (FileChannel directoryChannel = FileChannel.open(directory, StandardOpenOption.READ)) {
                 directoryChannel.force(true);
-            } catch (UnsupportedOperationException exception) {
-                throw new IOException("The data directory does not support durable directory sync.", exception);
+            } catch (IOException | UnsupportedOperationException exception) {
+                plugin.getLogger().log(Level.WARNING,
+                        "Could not sync the plugin data directory after an atomic config replacement; "
+                                + "the file was replaced, but crash durability of the directory entry is reduced.",
+                        exception);
             }
         } finally {
             Files.deleteIfExists(temporary);
