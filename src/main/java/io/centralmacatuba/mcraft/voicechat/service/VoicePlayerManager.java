@@ -15,6 +15,7 @@ import org.bukkit.event.player.PlayerRegisterChannelEvent;
 import org.bukkit.event.player.PlayerUnregisterChannelEvent;
 import org.bukkit.plugin.IllegalPluginAccessException;
 import org.bukkit.plugin.messaging.PluginMessageListener;
+import org.bukkit.configuration.file.YamlConfiguration;
 import java.io.File;
 import java.io.IOException;
 import java.nio.file.AtomicMoveNotSupportedException;
@@ -45,6 +46,7 @@ public final class VoicePlayerManager implements PluginMessageListener, Listener
     private final McraftVoiceChatPlugin plugin;
     private VoiceTokenProvider tokenProvider;
     private final VoiceAccessProvider accessProvider;
+    private final YamlConfiguration stateConfig;
     private final Map<UUID, Player> activePlayers = new HashMap<>();
     private final Map<UUID, Long> pendingRequests = new HashMap<>();
     private final Map<UUID, Long> failedRequestCooldowns = new HashMap<>();
@@ -68,7 +70,10 @@ public final class VoicePlayerManager implements PluginMessageListener, Listener
         this.plugin = plugin;
         this.tokenProvider = tokenProvider;
         this.accessProvider = accessProvider;
-        for (String value : plugin.getConfig().getStringList("voice-chat.moderation.muted-players")) {
+        this.stateConfig = YamlConfiguration.loadConfiguration(
+                new File(plugin.getDataFolder(), "state.yml"));
+        migrateLegacyState();
+        for (String value : stateConfig.getStringList("voice-chat.moderation.muted-players")) {
             try {
                 forceMuted.add(UUID.fromString(value));
             } catch (IllegalArgumentException exception) {
@@ -518,15 +523,15 @@ public final class VoicePlayerManager implements PluginMessageListener, Listener
      */
     public long allocateModerationRevision(UUID playerId) {
         String path = "voice-chat.moderation.revisions." + playerId;
-        long current = plugin.getConfig().getLong(path, 0L);
+        long current = stateConfig.getLong(path, 0L);
         if (current == Long.MAX_VALUE) {
             throw new IllegalStateException("Moderation revision counter is exhausted for this player.");
         }
         long next = current + 1L;
-        plugin.getConfig().set(path, next);
+        stateConfig.set(path, next);
         try {
             // Atomically replace config.yml so a failed write cannot truncate the last durable revision.
-            saveConfigAtomically();
+            saveStateAtomically();
         } catch (IOException exception) {
             plugin.getLogger().log(Level.SEVERE,
                     "Could not persist moderation revision; refusing to dispatch the mutation.", exception);
@@ -538,14 +543,14 @@ public final class VoicePlayerManager implements PluginMessageListener, Listener
     /** Allocates and durably stores the next remote permission-state revision. */
     public long allocateAccessRevision(UUID playerId) {
         String path = "voice-chat.access-control.revisions." + playerId;
-        long current = plugin.getConfig().getLong(path, 0L);
+        long current = stateConfig.getLong(path, 0L);
         if (current == Long.MAX_VALUE) {
             throw new IllegalStateException("Access-control revision counter is exhausted for this player.");
         }
         long next = current + 1L;
-        plugin.getConfig().set(path, next);
+        stateConfig.set(path, next);
         try {
-            saveConfigAtomically();
+            saveStateAtomically();
         } catch (IOException exception) {
             plugin.getLogger().log(Level.SEVERE,
                     "Could not persist access-control revision; refusing the permission update.", exception);
@@ -562,12 +567,12 @@ public final class VoicePlayerManager implements PluginMessageListener, Listener
 
         String path = "voice-chat.moderation.muted-players";
         List<String> serialized = updated.stream().map(UUID::toString).sorted().toList();
-        plugin.getConfig().set(path, serialized);
+        stateConfig.set(path, serialized);
         try {
-            saveConfigAtomically();
+            saveStateAtomically();
         } catch (IOException exception) {
             // Restore the in-memory configuration to the last known durable state.
-            plugin.getConfig().set(path, forceMuted.stream().map(UUID::toString).sorted().toList());
+            stateConfig.set(path, forceMuted.stream().map(UUID::toString).sorted().toList());
             throw exception;
         }
 
@@ -576,13 +581,13 @@ public final class VoicePlayerManager implements PluginMessageListener, Listener
         lastNearbyPayloads.clear();
     }
 
-    private void saveConfigAtomically() throws IOException {
+    private void saveStateAtomically() throws IOException {
         Path directory = plugin.getDataFolder().toPath();
         Files.createDirectories(directory);
-        Path target = directory.resolve("config.yml");
-        Path temporary = Files.createTempFile(directory, "config-", ".yml.tmp");
+        Path target = directory.resolve("state.yml");
+        Path temporary = Files.createTempFile(directory, "state-", ".yml.tmp");
         try {
-            plugin.getConfig().save(temporary.toFile());
+            stateConfig.save(temporary.toFile());
             try (FileChannel file = FileChannel.open(temporary, StandardOpenOption.WRITE)) {
                 file.force(true);
             }
@@ -609,9 +614,43 @@ public final class VoicePlayerManager implements PluginMessageListener, Listener
         }
     }
 
+    /**
+     * Moves dynamic recovery/revision/mute data out of config.yml so runtime writes never
+     * overwrite administrator edits to endpoint, room, or proximity settings.
+     */
+    private void migrateLegacyState() {
+        List<String> legacyPaths = List.of(
+                "voice-chat.access-control.revisions",
+                "voice-chat.moderation.revisions",
+                REMOTE_ALLOWED_PLAYERS_PATH,
+                PENDING_DENIALS_PATH,
+                "voice-chat.moderation.muted-players");
+        boolean migrated = false;
+        for (String path : legacyPaths) {
+            if (!stateConfig.contains(path) && plugin.getConfig().contains(path)) {
+                stateConfig.set(path, plugin.getConfig().get(path));
+                migrated = true;
+            }
+        }
+        if (!migrated) return;
+        try {
+            saveStateAtomically();
+        } catch (IOException exception) {
+            throw new IllegalStateException("Could not migrate durable voice state to state.yml.", exception);
+        }
+        for (String path : legacyPaths) plugin.getConfig().set(path, null);
+        try {
+            plugin.saveConfig();
+        } catch (RuntimeException exception) {
+            plugin.getLogger().log(Level.WARNING,
+                    "Voice state was migrated to state.yml, but legacy keys could not be removed from config.yml.",
+                    exception);
+        }
+    }
+
     private Set<UUID> readPersistedPlayerIds(String path) {
         Set<UUID> playerIds = new LinkedHashSet<>();
-        for (String value : plugin.getConfig().getStringList(path)) {
+        for (String value : stateConfig.getStringList(path)) {
             try {
                 playerIds.add(UUID.fromString(value));
             } catch (IllegalArgumentException exception) {
@@ -624,9 +663,9 @@ public final class VoicePlayerManager implements PluginMessageListener, Listener
     private void persistRemoteAccessMarkers(UUID playerId, boolean allowed, boolean acknowledged)
             throws IOException {
         List<String> previousAllowed = new ArrayList<>(
-                plugin.getConfig().getStringList(REMOTE_ALLOWED_PLAYERS_PATH));
+                stateConfig.getStringList(REMOTE_ALLOWED_PLAYERS_PATH));
         List<String> previousDenials = new ArrayList<>(
-                plugin.getConfig().getStringList(PENDING_DENIALS_PATH));
+                stateConfig.getStringList(PENDING_DENIALS_PATH));
         Set<UUID> allowedPlayers = readPersistedPlayerIds(REMOTE_ALLOWED_PLAYERS_PATH);
         Set<UUID> pendingDenials = readPersistedPlayerIds(PENDING_DENIALS_PATH);
 
@@ -640,15 +679,15 @@ public final class VoicePlayerManager implements PluginMessageListener, Listener
             pendingDenials.add(playerId);
         }
 
-        plugin.getConfig().set(REMOTE_ALLOWED_PLAYERS_PATH,
+        stateConfig.set(REMOTE_ALLOWED_PLAYERS_PATH,
                 allowedPlayers.stream().map(UUID::toString).sorted().toList());
-        plugin.getConfig().set(PENDING_DENIALS_PATH,
+        stateConfig.set(PENDING_DENIALS_PATH,
                 pendingDenials.stream().map(UUID::toString).sorted().toList());
         try {
-            saveConfigAtomically();
+            saveStateAtomically();
         } catch (IOException exception) {
-            plugin.getConfig().set(REMOTE_ALLOWED_PLAYERS_PATH, previousAllowed);
-            plugin.getConfig().set(PENDING_DENIALS_PATH, previousDenials);
+            stateConfig.set(REMOTE_ALLOWED_PLAYERS_PATH, previousAllowed);
+            stateConfig.set(PENDING_DENIALS_PATH, previousDenials);
             throw exception;
         }
     }
