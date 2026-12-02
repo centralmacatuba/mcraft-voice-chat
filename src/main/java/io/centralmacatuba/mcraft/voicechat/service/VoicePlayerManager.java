@@ -450,10 +450,10 @@ public final class VoicePlayerManager implements PluginMessageListener, Listener
         latestPermissionRevisions.remove(playerId);
         pendingPermissionStates.remove(playerId);
         if (error != null) {
-            if (!allowed || findPendingDenial(marker) != null) {
-                permissionRetryAfter.put(playerId, System.currentTimeMillis() + FAILURE_COOLDOWN_MILLIS);
-                schedulePermissionRetry(playerId, playerName);
-            }
+            // A failed grant is also an unknown remote outcome: the backend may have accepted it
+            // before the connection failed. Reconcile with a fresh denial before allowing another token.
+            permissionRetryAfter.put(playerId, System.currentTimeMillis() + FAILURE_COOLDOWN_MILLIS);
+            schedulePermissionRetry(playerId, playerName);
             plugin.getLogger().log(Level.WARNING,
                     "Remote voice access state could not be synchronized for " + playerId, error);
             if (pendingRequestId != null && pendingRequestId.equals(pendingRequests.get(playerId))) {
