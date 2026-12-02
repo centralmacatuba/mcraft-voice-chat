@@ -549,6 +549,7 @@ public final class VoicePlayerManager implements PluginMessageListener, Listener
         Object previousMuteMirror = stateConfig.get(mutePath);
 
         stateConfig.set(revisionPath, revision);
+        stateConfig.set(operationPath, null);
         stateConfig.createSection(operationPath, Map.of(
                 "server-id", serverId,
                 "room", room,
