@@ -282,7 +282,7 @@ if (gradle.startParameter.projectProperties.containsKey("dependencyAudit")) {
             }
             if (pomDependencies.isNotEmpty()) {
                 val pomConfiguration = configurations.detachedConfiguration()
-                pomDependencies.forEach { dependency -> dependencies.add(pomConfiguration.name, dependency) }
+                pomConfiguration.dependencies.addAll(pomDependencies)
                 val pomFiles = pomConfiguration.resolve()
                 logger.lifecycle("Resolved Maven POM metadata: ${pomFiles.size} files")
             }
