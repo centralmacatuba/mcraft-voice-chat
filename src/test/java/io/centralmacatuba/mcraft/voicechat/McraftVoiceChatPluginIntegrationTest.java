@@ -46,10 +46,10 @@ class McraftVoiceChatPluginIntegrationTest {
 
     @Test
     void disablesPluginWhenConfiguredAccessControlEndpointIsInvalid() {
-        assertEquals("true", System.getenv("GITHUB_ACTIONS"), "This integration test requires the controlled GitHub Actions environment.");
-
         plugin.getConfig().set("voice-chat.token-provider.endpoint", "https://token.example/session");
-        plugin.getConfig().set("voice-chat.token-provider.bearer-token-env", "GITHUB_ACTIONS");
+        // PATH is supplied by the Java runtime on supported CI and developer environments;
+        // the test uses it only as a synthetic non-secret value while validating the bad URI.
+        plugin.getConfig().set("voice-chat.token-provider.bearer-token-env", "PATH");
         plugin.getConfig().set("voice-chat.access-control.endpoint", "http://backend.example/access");
 
         plugin.onEnable();
