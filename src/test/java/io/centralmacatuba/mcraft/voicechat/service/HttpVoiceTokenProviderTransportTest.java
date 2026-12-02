@@ -78,9 +78,16 @@ class HttpVoiceTokenProviderTransportTest {
         assertThrows(CompletionException.class,
                 () -> provider(wrongRoom).createSession(PLAYER, "Player", "server", ROOM, false).join());
 
-        StubHttpClient oversized = response(200, " ".repeat(65 * 1024));
+        StubHttpClient belowLimit = response(200, tokenResponse());
+        assertEquals(ROOM, provider(belowLimit)
+                .createSession(PLAYER, "Player", "server", ROOM, false).join().room(),
+                "A valid response below the cap is the control case.");
+
+        StubHttpClient oversized = response(200, " ".repeat(65 * 1024) + tokenResponse());
         assertThrows(CompletionException.class,
                 () -> provider(oversized).createSession(PLAYER, "Player", "server", ROOM, false).join());
+        assertTrue(oversized.bodyCancelled(),
+                "The body subscriber must be cancelled when the response exceeds the 64 KiB limit.");
     }
 
     private static HttpVoiceTokenProvider provider(StubHttpClient client) {
