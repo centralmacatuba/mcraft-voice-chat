@@ -135,7 +135,7 @@ O plugin atual armazena o contador de revisão na configuração local do Paper;
 
 ### Timeout e resultados desconhecidos
 
-Um timeout não prova que o backend rejeitou ou desfez a mutação. O próximo comando recebe uma revisão maior, persistida antes do envio, e um novo ID de operação. Se a requisição antiga ainda estiver em execução ou chegar atrasada, o backend deve rejeitá-la depois que uma revisão maior tiver sido aceita. Se a antiga tiver sido confirmada primeiro, a revisão maior seguinte a substitui. Uma nova tentativa da mesma operação lógica deve reutilizar exatamente o mesmo ID, revisão e payload.
+Um timeout não prova que o backend rejeitou ou desfez a mutação. Antes do envio, o plugin persiste a operação de moderação pendente em `state.yml`; após timeout, resposta incerta, falha de persistência local ou reinicialização, repete a mesma operação lógica com exatamente o mesmo ID de operação, revisão e payload, usando backoff exponencial limitado. Um novo comando recebe uma revisão maior, persistida antes do envio, e um novo ID de operação, substituindo a operação pendente anterior. Se a requisição antiga ainda estiver em execução ou chegar atrasada, o backend deve rejeitá-la depois que uma revisão maior tiver sido aceita. Se a antiga tiver sido confirmada primeiro, a revisão maior seguinte a substitui. Nunca repita uma operação com um novo ID de operação na mesma revisão.
 
 A fila do plugin apenas serializa o envio local. O compare-and-set do backend impede gravações remotas obsoletas após timeouts, novas tentativas e reconexões.
 
