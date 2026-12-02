@@ -85,8 +85,11 @@ public class McraftVoiceChatPlugin extends JavaPlugin {
 
         if (accessProvider != null || moderationProvider != null) {
             playerManager = new VoicePlayerManager(this, null, accessProvider);
+            if (moderationProvider != null) {
+                playerManager.setModerationProvider(moderationProvider);
+                playerManager.reconcilePendingModerationOperations();
+            }
             if (accessProvider != null) playerManager.reconcilePendingAccessDenials();
-            if (moderationProvider != null) playerManager.reconcilePendingModerationOperations();
             voiceCommand.setPlayerManager(playerManager);
         }
 
