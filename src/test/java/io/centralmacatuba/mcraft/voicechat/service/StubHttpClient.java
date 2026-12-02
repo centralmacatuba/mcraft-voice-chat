@@ -102,8 +102,9 @@ final class StubHttpClient extends HttpClient {
         HttpResponse.BodySubscriber<T> subscriber = responseBodyHandler.apply(info);
         subscriber.onSubscribe(new Flow.Subscription() {
             private boolean cancelled;
+            private final AtomicBoolean completed = new AtomicBoolean();
             @Override public void request(long count) {
-                if (cancelled || count <= 0 || stallBody) return;
+                if (cancelled || count <= 0 || stallBody || !completed.compareAndSet(false, true)) return;
                 try {
                     if (responseBody instanceof java.io.InputStream stream) {
                         byte[] data = stream.readAllBytes();
