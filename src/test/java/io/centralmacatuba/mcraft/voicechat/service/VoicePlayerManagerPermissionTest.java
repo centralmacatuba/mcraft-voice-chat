@@ -123,7 +123,7 @@ class VoicePlayerManagerPermissionTest {
         YamlConfiguration state = YamlConfiguration.loadConfiguration(
                 new File(plugin.getDataFolder(), "state.yml"));
         assertEquals(6L, state.getLong("voice-chat.moderation.revisions." + playerId));
-        assertTrue(state.getStringList("voice-chat.moderation.muted-players").contains(playerId.toString()));
+        assertTrue(state.getStringList(manager.scopedMutedPlayersPath()).contains(playerId.toString()));
 
         YamlConfiguration config = YamlConfiguration.loadConfiguration(
                 new File(plugin.getDataFolder(), "config.yml"));
@@ -157,7 +157,7 @@ class VoicePlayerManagerPermissionTest {
         assertTrue(manager.isForceMuted(playerId));
         YamlConfiguration persisted = YamlConfiguration.loadConfiguration(
                 new File(plugin.getDataFolder(), "state.yml"));
-        assertTrue(persisted.getStringList("voice-chat.moderation.muted-players").contains(playerId.toString()));
+        assertTrue(persisted.getStringList(manager.scopedMutedPlayersPath()).contains(playerId.toString()));
     }
 
 
