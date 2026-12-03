@@ -10,7 +10,7 @@ commands:
   mcraftvoice:
     description: Manage the Mcraft voice chat.
     usage: /mcraftvoice <status|mute <player>|unmute <player>>
-    aliases: [mcvoice]
+    aliases: [mwcvoice]
 
 permissions:
   mcraftvoice.use:
