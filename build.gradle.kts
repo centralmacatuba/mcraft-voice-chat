@@ -72,7 +72,7 @@ if (gradle.startParameter.projectProperties.containsKey("dependencyAudit")) {
     }
 }
 
-group = "io.centralmacatuba.mcraft"
+group = "io.qzz.centralmacatuba.mcraft"
 
 val snapshotVersion = providers.fileContents(layout.projectDirectory.file("version.txt"))
     .asText
