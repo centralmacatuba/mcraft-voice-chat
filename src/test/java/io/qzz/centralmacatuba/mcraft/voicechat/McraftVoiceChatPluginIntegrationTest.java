@@ -99,7 +99,7 @@ class McraftVoiceChatPluginIntegrationTest {
 
     @Test
     void registersTheShortCommandAlias() {
-        assertTrue(server.dispatchCommand(server.getConsoleSender(), "mcvoice status"));
+        assertTrue(server.dispatchCommand(server.getConsoleSender(), "mwcvoice status"));
     }
 
 }
