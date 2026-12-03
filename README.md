@@ -43,7 +43,7 @@ Audio travels directly over WebRTC between the client and LiveKit. Minecraft plu
 - Same-world proximity calculation using a horizontal spatial grid, with exact 3D distance checks and changed-payload suppression.
 - Bounded proximity messages: at most the 128 nearest nearby identities per listener (with UUID tie-breaking), with payload-size checks and retry after failed encoding/delivery.
 - Rate-limited malformed-packet warnings and bounded token-provider response parsing.
-- `/mcraftvoice status`, `mute <player>`, and `unmute <player>`.
+- `/mcraftvoice status`, `mute <player>`, and `unmute <player>` (alias: `/mwcvoice`).
 
 ## Client protocol
 
