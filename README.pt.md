@@ -108,7 +108,7 @@ Se o endpoint de moderação não estiver configurado, os comandos de moderaçã
 - `/mcraftvoice status` — sessões ativas, backend de moderação e configuração da revogação remota de participantes.
 - `/mcraftvoice mute <jogador>` — persiste e aplica o mute pelo backend.
 - `/mcraftvoice unmute <jogador>` — remove a política de mute no backend.
-- Apelido: `/mcvoice`.
+- Apelido: `/mwcvoice`.
 
 A moderação offline resolve jogadores pelo cache de identidades offline do Paper. O jogador precisa ter entrado no servidor ao menos uma vez; nomes desconhecidos não são resolvidos por consultas de rede bloqueantes.
 
