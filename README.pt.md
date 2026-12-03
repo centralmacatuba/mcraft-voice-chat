@@ -43,7 +43,7 @@ O áudio trafega diretamente por WebRTC entre o cliente e o LiveKit. As mensagen
 - Cálculo de proximidade no mesmo mundo usando uma grade espacial horizontal, com verificação exata da distância 3D e supressão de payloads inalterados.
 - Mensagens de proximidade limitadas: no máximo as 128 identidades mais próximas por ouvinte (com desempate pelo UUID), com verificação do tamanho do payload e nova tentativa após falha de codificação/envio.
 - Avisos de pacotes malformados com limite de frequência e leitura limitada das respostas do endpoint de tokens.
-- Comandos `/mcraftvoice status`, `mute <jogador>` e `unmute <jogador>`.
+- Comandos `/mcraftvoice status`, `mute <jogador>` e `unmute <jogador>` (alias: `/mwcvoice`).
 
 ## Protocolo do cliente
 
