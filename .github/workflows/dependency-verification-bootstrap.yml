@@ -36,7 +36,7 @@ jobs:
       - name: Generate checksum candidates for the audit toolchain
         id: generate
         continue-on-error: true
-        run: ./gradlew --no-daemon --stacktrace --write-verification-metadata sha256 -PdependencyAudit resolveAuditConfigurations help
+        run: ./gradlew --no-daemon --stacktrace --write-verification-metadata sha256 -PdependencyAudit -PdependencyGraphAudit resolveAuditConfigurations resolveDependencyGraphPlugin help
 
       # Compare the exact artifact bytes served by Maven Central and Google's
       # separately hosted Maven Central mirror. This cross-source check validates
@@ -94,31 +94,44 @@ jobs:
           verified=0
           while IFS=$'\t' read -r group artifact version filename expected_sha256; do
             group_path="${group//.//}"
-            central_base="https://repo.maven.apache.org/maven2/${group_path}/${artifact}/${version}"
-            mirror_base="https://maven-central.storage-download.googleapis.com/maven2/${group_path}/${artifact}/${version}"
             central_file="${RUNNER_TEMP}/artifact-central"
             mirror_file="${RUNNER_TEMP}/artifact-google-mirror"
 
-            curl --fail --silent --show-error --location "$central_base/$filename" -o "$central_file"
-            curl --fail --silent --show-error --location "$mirror_base/$filename" -o "$mirror_file"
-            central_sha256="$(sha256sum "$central_file" | awk '{print $1}')"
-            mirror_sha256="$(sha256sum "$mirror_file" | awk '{print $1}')"
+            if [ "$group" = "org.gradle" ] && [ "$artifact" = "github-dependency-graph-gradle-plugin" ]; then
+              # This plugin is published on the Gradle Plugin Portal, not Maven Central.
+              # Its portal URL redirects to the publisher's artifact host.
+              portal_base="https://plugins.gradle.org/m2/${group_path}/${artifact}/${version}"
+              curl --fail --silent --show-error --location "$portal_base/$filename" -o "$central_file"
+              central_sha256="$(sha256sum "$central_file" | awk '{print $1}')"
+              test "$central_sha256" = "$expected_sha256" || {
+                echo "::error::Gradle SHA-256 differs from the Gradle Plugin Portal artifact: ${group}:${artifact}:${version}/${filename}"
+                exit 1
+              }
+              echo "Official-source SHA-256 verified: ${group}:${artifact}:${version}/${filename}"
+            else
+              central_base="https://repo.maven.apache.org/maven2/${group_path}/${artifact}/${version}"
+              mirror_base="https://maven-central.storage-download.googleapis.com/maven2/${group_path}/${artifact}/${version}"
+              curl --fail --silent --show-error --location "$central_base/$filename" -o "$central_file"
+              curl --fail --silent --show-error --location "$mirror_base/$filename" -o "$mirror_file"
+              central_sha256="$(sha256sum "$central_file" | awk '{print $1}')"
+              mirror_sha256="$(sha256sum "$mirror_file" | awk '{print $1}')"
 
-            test "$central_sha256" = "$expected_sha256" || {
-              echo "::error::Gradle SHA-256 differs from Maven Central: ${group}:${artifact}:${version}/${filename}"
-              exit 1
-            }
-            test "$mirror_sha256" = "$expected_sha256" || {
-              echo "::error::Google Maven Central mirror SHA-256 differs from the candidate: ${group}:${artifact}:${version}/${filename}"
-              exit 1
-            }
-            test "$central_sha256" = "$mirror_sha256" || {
-              echo "::error::Maven Central and Google mirror returned different bytes: ${group}:${artifact}:${version}/${filename}"
-              exit 1
-            }
+              test "$central_sha256" = "$expected_sha256" || {
+                echo "::error::Gradle SHA-256 differs from Maven Central: ${group}:${artifact}:${version}/${filename}"
+                exit 1
+              }
+              test "$mirror_sha256" = "$expected_sha256" || {
+                echo "::error::Google Maven Central mirror SHA-256 differs from the candidate: ${group}:${artifact}:${version}/${filename}"
+                exit 1
+              }
+              test "$central_sha256" = "$mirror_sha256" || {
+                echo "::error::Maven Central and Google mirror returned different bytes: ${group}:${artifact}:${version}/${filename}"
+                exit 1
+              }
+              echo "Cross-source SHA-256 verified: ${group}:${artifact}:${version}/${filename}"
+            fi
 
             verified=$((verified + 1))
-            echo "Cross-source SHA-256 verified: ${group}:${artifact}:${version}/${filename}"
           done < "${RUNNER_TEMP}/new-artifacts.tsv"
           echo "Cross-source validated $verified newly generated artifact checksums."
 
