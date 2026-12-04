@@ -51,6 +51,24 @@ class HttpVoiceModerationProviderTest {
     }
 
     @Test
+    void rejectsMissingOrMalformedModerationScopeBeforeSendingHttpRequest() {
+        StubHttpClient client = new StubHttpClient(204, null);
+        HttpVoiceModerationProvider provider = new HttpVoiceModerationProvider(
+                URI.create("https://backend.example/moderation"), "secret", Duration.ofSeconds(2), client);
+        UUID playerId = UUID.randomUUID();
+
+        assertThrows(CompletionException.class,
+                () -> provider.setMuted(null, "server", "room", true, 1L, UUID.randomUUID()).join());
+        assertThrows(CompletionException.class,
+                () -> provider.setMuted(playerId, " ", "room", true, 1L, UUID.randomUUID()).join());
+        assertThrows(CompletionException.class,
+                () -> provider.setMuted(playerId, "server", "room\\ninvalid", true, 1L, UUID.randomUUID()).join());
+        assertThrows(CompletionException.class,
+                () -> provider.setMuted(playerId, "s".repeat(129), "room", true, 1L, UUID.randomUUID()).join());
+        assertEquals(0, client.callCount(), "Invalid identifiers must be rejected before HTTP dispatch.");
+    }
+
+    @Test
     void sendsAuthenticatedModerationRequestAndAcceptsSuccessfulResponse() {
         StubHttpClient client = new StubHttpClient(204, null);
         HttpVoiceModerationProvider provider = new HttpVoiceModerationProvider(
