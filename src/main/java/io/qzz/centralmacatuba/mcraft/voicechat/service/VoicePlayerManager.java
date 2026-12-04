@@ -228,6 +228,10 @@ public final class VoicePlayerManager implements PluginMessageListener, Listener
                     + playerId + ".");
             return;
         }
+        if (hasPendingModerationOperation(playerId, plugin.getServerId(), plugin.getRoomName())) {
+            plugin.getLogger().fine("Deferring voice admission while moderation is pending for " + playerId + ".");
+            return;
+        }
         if (!player.hasPermission("mcraftvoice.use")) return;
         long now = System.currentTimeMillis();
         Long cooldownUntil = failedRequestCooldowns.get(playerId);
