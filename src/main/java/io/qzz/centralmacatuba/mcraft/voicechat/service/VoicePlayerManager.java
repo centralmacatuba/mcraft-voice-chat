@@ -398,6 +398,11 @@ public final class VoicePlayerManager implements PluginMessageListener, Listener
 
         String serverId = plugin.getServerId();
         String room = plugin.getRoomName();
+        if (!allowed) {
+            // A previous true value may describe an older session. Once a denial is requested,
+            // treat remote state as unknown until the denial is durably acknowledged.
+            remotePermissionStates.remove(playerId);
+        }
         final long revision;
         try {
             revision = allocateAccessRevision(playerId);
