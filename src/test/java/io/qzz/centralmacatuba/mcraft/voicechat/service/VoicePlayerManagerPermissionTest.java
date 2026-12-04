@@ -164,7 +164,8 @@ class VoicePlayerManagerPermissionTest {
                 "The local mute mirror is cleared only after the replayed unmute is confirmed.");
         YamlConfiguration state = YamlConfiguration.loadConfiguration(
                 new File(plugin.getDataFolder(), "state.yml"));
-        assertFalse(state.contains("voice-chat.moderation.pending-operations." + playerId));
+        assertFalse(state.contains("voice-chat.moderation.pending-operations."
+                + scopeKey(playerId, plugin.getServerId(), plugin.getRoomName())));
     }
 
     @Test
