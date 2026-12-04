@@ -499,6 +499,9 @@ class VoicePlayerManagerPermissionTest {
         manager.onPlayerQuit(player);
         assertEquals(List.of(true), allowedStates,
                 "The plugin must not dispatch a revocation whose revision could not be persisted.");
+        // Simulate the player rejoining with permission before the scheduled retry. The old
+        // acknowledged grant must not be mistaken for a newer grant that supersedes the denial.
+        player.addAttachment(plugin).setPermission("mcraftvoice.use", true);
 
         Files.delete(configFile);
         for (int tick = 0; tick < 110; tick++) {
