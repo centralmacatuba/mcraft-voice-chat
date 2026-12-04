@@ -488,6 +488,10 @@ public final class VoicePlayerManager implements PluginMessageListener, Listener
         try {
             // Keep a durable record of possible remote grants; clear it only after a confirmed denial.
             persistRemoteAccessMarkers(marker, allowed, true);
+            if (!allowed && findPendingDenial(marker) == null
+                    && !readAccessMarkers(REMOTE_ALLOWED_SCOPES_PATH).containsKey(marker.key())) {
+                recoveryBlockedAccessScopes.remove(marker.key());
+            }
         } catch (IOException exception) {
             plugin.getLogger().log(Level.SEVERE,
                     "Could not persist remote voice access acknowledgement for " + playerId + ".", exception);
