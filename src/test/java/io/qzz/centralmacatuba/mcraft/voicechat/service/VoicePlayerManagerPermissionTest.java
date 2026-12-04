@@ -89,9 +89,9 @@ class VoicePlayerManagerPermissionTest {
                 VoiceMessageCodec.encode("enable", new JsonObject()));
         server.getScheduler().performOneTick();
 
-        assertEquals(1, tokenRequests.get());
-        assertTrue(manager.getActivePlayers().isEmpty(),
-                "A token response must not be delivered while the scoped moderation operation is unresolved.");
+        assertEquals(0, tokenRequests.get(),
+                "Token provisioning must not start while the scoped moderation operation is unresolved.");
+        assertTrue(manager.getActivePlayers().isEmpty());
         assertTrue(manager.hasPendingModerationOperation(
                 player.getUniqueId(), plugin.getServerId(), plugin.getRoomName()));
     }
