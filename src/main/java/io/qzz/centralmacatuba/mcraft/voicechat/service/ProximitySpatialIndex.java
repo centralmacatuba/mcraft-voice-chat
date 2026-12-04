@@ -27,12 +27,16 @@ final class ProximitySpatialIndex<T> {
     }
 
     List<T> candidates(UUID worldId, double x, double z) {
-        long centerX = coordinate(x);
-        long centerZ = coordinate(z);
+        // Expand the horizontal query bounds by one representable double so that
+        // a point exactly on the range boundary is not lost to floating-point rounding.
+        long minX = coordinate(Math.nextDown(x - cellSize));
+        long maxX = coordinate(Math.nextUp(x + cellSize));
+        long minZ = coordinate(Math.nextDown(z - cellSize));
+        long maxZ = coordinate(Math.nextUp(z + cellSize));
         List<T> result = new ArrayList<>();
-        for (long offsetX = -1; offsetX <= 1; offsetX++) {
-            for (long offsetZ = -1; offsetZ <= 1; offsetZ++) {
-                List<T> bucket = cells.get(new Cell(worldId, centerX + offsetX, centerZ + offsetZ));
+        for (long cellX = minX; cellX <= maxX; cellX++) {
+            for (long cellZ = minZ; cellZ <= maxZ; cellZ++) {
+                List<T> bucket = cells.get(new Cell(worldId, cellX, cellZ));
                 if (bucket != null) result.addAll(bucket);
             }
         }
