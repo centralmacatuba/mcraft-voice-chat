@@ -43,19 +43,24 @@ class VoicePlayerManagerModerationTest {
         plugin.getConfig().set("voice-chat.session.room", "room-a");
         VoicePlayerManager manager = new VoicePlayerManager(plugin, null);
 
-        VoicePlayerManager.ModerationOperation roomA =
+        VoicePlayerManager.ModerationOperation serverARoomA =
                 manager.prepareModerationOperation(playerId, "server-a", "room-a", true);
-        VoicePlayerManager.ModerationOperation roomB =
-                manager.prepareModerationOperation(playerId, "server-b", "room-b", false);
+        VoicePlayerManager.ModerationOperation serverARoomB =
+                manager.prepareModerationOperation(playerId, "server-a", "room-b", false);
+        VoicePlayerManager.ModerationOperation serverBRoomA =
+                manager.prepareModerationOperation(playerId, "server-b", "room-a", true);
 
         YamlConfiguration state = YamlConfiguration.loadConfiguration(
                 new File(plugin.getDataFolder(), "state.yml"));
         String pathA = "voice-chat.moderation.pending-operations."
                 + scopeKey(playerId, "server-a", "room-a");
         String pathB = "voice-chat.moderation.pending-operations."
-                + scopeKey(playerId, "server-b", "room-b");
+                + scopeKey(playerId, "server-a", "room-b");
+        String pathC = "voice-chat.moderation.pending-operations."
+                + scopeKey(playerId, "server-b", "room-a");
         assertTrue(state.contains(pathA));
         assertTrue(state.contains(pathB));
+        assertTrue(state.contains(pathC));
 
         List<String> dispatched = new ArrayList<>();
         manager.setModerationProvider((uuid, serverId, room, muted, revision, operationId) -> {
@@ -64,14 +69,17 @@ class VoicePlayerManagerModerationTest {
         });
         manager.reconcilePendingModerationOperations();
 
-        assertEquals(Set.of("server-a|room-a|true", "server-b|room-b|false"), new HashSet<>(dispatched));
-        assertTrue(manager.completeModerationOperation(roomA));
+        assertEquals(Set.of("server-a|room-a|true", "server-a|room-b|false", "server-b|room-a|true"),
+                new HashSet<>(dispatched));
+        assertTrue(manager.completeModerationOperation(serverARoomA));
 
         YamlConfiguration afterRoomA = YamlConfiguration.loadConfiguration(
                 new File(plugin.getDataFolder(), "state.yml"));
         assertFalse(afterRoomA.contains(pathA));
         assertTrue(afterRoomA.contains(pathB),
-                "Completing the operation in room A must not erase room B's pending operation.");
+                "Completing room A must not erase another room on the same server.");
+        assertTrue(afterRoomA.contains(pathC),
+                "Completing server A must not erase the same room on another server.");
     }
 
     @Test
