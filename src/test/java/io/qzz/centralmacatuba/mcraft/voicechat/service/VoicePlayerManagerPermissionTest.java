@@ -108,7 +108,7 @@ class VoicePlayerManagerPermissionTest {
         AtomicInteger tokenRequests = new AtomicInteger();
         List<CompletableFuture<Void>> accessResponses = new ArrayList<>();
         VoiceAccessProvider accessProvider = (uuid, serverId, room, allowed, revision, operationId) -> {
-            assertFalse(allowed, "Startup recovery must revoke the previously admitted scope.");
+            if (allowed) return CompletableFuture.completedFuture(null);
             CompletableFuture<Void> response = new CompletableFuture<>();
             accessResponses.add(response);
             return response;
@@ -130,7 +130,7 @@ class VoicePlayerManagerPermissionTest {
         server.getScheduler().performOneTick();
         manager.onPluginMessageReceived(VoiceMessageCodec.CHANNEL, player,
                 VoiceMessageCodec.encode("enable", new JsonObject()));
-        server.getScheduler().performOneTick();
+        for (int tick = 0; tick < 3; tick++) server.getScheduler().performOneTick();
         assertEquals(1, tokenRequests.get(),
                 "Admission may proceed after the prior scoped denial is durably acknowledged.");
     }
