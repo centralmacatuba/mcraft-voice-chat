@@ -1,8 +1,8 @@
 package io.qzz.centralmacatuba.mcraft.voicechat.protocol;
 
+import com.google.gson.Gson;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
-import com.google.gson.JsonParser;
 import com.google.gson.Strictness;
 import com.google.gson.stream.JsonReader;
 import com.google.gson.stream.JsonToken;
@@ -36,7 +36,7 @@ public final class VoiceMessageCodec {
             try (JsonReader reader = new JsonReader(new StringReader(json.isBlank() ? "{}" : json))) {
                 reader.setStrictness(Strictness.STRICT);
                 reader.setNestingLimit(MAX_JSON_NESTING_DEPTH);
-                parsed = JsonParser.parseReader(reader);
+                parsed = new Gson().fromJson(reader, JsonElement.class);
                 if (reader.peek() != JsonToken.END_DOCUMENT) {
                     throw new IOException("Unexpected trailing JSON content in voice payload.");
                 }
