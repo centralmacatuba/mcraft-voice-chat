@@ -34,9 +34,8 @@ class BoundedHttpBodySubscriberTest {
 
         BoundedHttpBodySubscriber.shutdownAll();
 
-        CompletionException cancelled = assertThrows(CompletionException.class,
+        assertThrows(java.util.concurrent.CancellationException.class,
                 () -> pending.getBody().toCompletableFuture().join());
-        assertTrue(rootCause(cancelled) instanceof java.util.concurrent.CancellationException);
 
         BoundedHttpBodySubscriber afterReload = new BoundedHttpBodySubscriber(16, Duration.ofMillis(40));
         afterReload.onSubscribe(subscription(new AtomicBoolean()));
