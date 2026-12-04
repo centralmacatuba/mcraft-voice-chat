@@ -58,6 +58,11 @@ public final class HttpVoiceTokenProvider implements VoiceTokenProvider {
         this.client = Objects.requireNonNull(client, "client");
     }
 
+    /** Releases outstanding token response subscriptions and the shared deadline worker. */
+    public static void shutdownPendingRequests() {
+        BoundedHttpBodySubscriber.shutdownAll();
+    }
+
     static HttpClient createHttpClient(Duration timeout) {
         HttpClient.Builder builder = HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NEVER);
         if (timeout != null && !timeout.isZero() && !timeout.isNegative()) builder.connectTimeout(timeout);
