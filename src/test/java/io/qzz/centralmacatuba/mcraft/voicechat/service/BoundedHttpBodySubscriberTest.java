@@ -28,6 +28,25 @@ class BoundedHttpBodySubscriberTest {
     }
 
     @Test
+    void shutdownCancelsPendingBodiesAndAllowsAFreshTimerAfterReload() {
+        BoundedHttpBodySubscriber pending = new BoundedHttpBodySubscriber(16, Duration.ofSeconds(5));
+        pending.onSubscribe(subscription(new AtomicBoolean()));
+
+        BoundedHttpBodySubscriber.shutdownAll();
+
+        CompletionException cancelled = assertThrows(CompletionException.class,
+                () -> pending.getBody().toCompletableFuture().join());
+        assertTrue(rootCause(cancelled) instanceof java.util.concurrent.CancellationException);
+
+        BoundedHttpBodySubscriber afterReload = new BoundedHttpBodySubscriber(16, Duration.ofMillis(40));
+        afterReload.onSubscribe(subscription(new AtomicBoolean()));
+        CompletionException timedOut = assertThrows(CompletionException.class,
+                () -> afterReload.getBody().toCompletableFuture().orTimeout(2, TimeUnit.SECONDS).join());
+        assertTrue(rootCause(timedOut) instanceof HttpTimeoutException);
+        BoundedHttpBodySubscriber.shutdownAll();
+    }
+
+    @Test
     void exceedingTheLimitCancelsTheSubscription() {
         BoundedHttpBodySubscriber subscriber = new BoundedHttpBodySubscriber(4, Duration.ofSeconds(2));
         AtomicBoolean cancelled = new AtomicBoolean();
