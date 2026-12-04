@@ -1129,6 +1129,13 @@ public final class VoicePlayerManager implements PluginMessageListener, Listener
                 return;
             }
         } else {
+            AccessMarker newerGrant = readAccessMarkers(REMOTE_ALLOWED_SCOPES_PATH).get(candidate.key());
+            if (candidate.revision() > 0 && newerGrant != null
+                    && newerGrant.revision() > candidate.revision()) {
+                // A newer grant superseded this delayed recovery candidate; never allocate
+                // a denial revision above it and revoke the newer session.
+                return;
+            }
             try {
                 long revision = allocateAccessRevision(candidate.playerId(), candidate.revision());
                 marker = new AccessMarker(candidate.playerId(), candidate.serverId(), candidate.room(),
