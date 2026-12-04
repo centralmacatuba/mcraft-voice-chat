@@ -221,6 +221,11 @@ public final class VoicePlayerManager implements PluginMessageListener, Listener
     private void enable(Player player) {
         UUID playerId = player.getUniqueId();
         if (activePlayers.containsKey(playerId) || pendingRequests.containsKey(playerId)) return;
+        if (accessProvider != null && hasPendingAccessDenial(playerId, plugin.getServerId(), plugin.getRoomName())) {
+            plugin.getLogger().fine("Deferring voice admission until the previous remote denial is confirmed for "
+                    + playerId + ".");
+            return;
+        }
         if (!player.hasPermission("mcraftvoice.use")) return;
         long now = System.currentTimeMillis();
         Long cooldownUntil = failedRequestCooldowns.get(playerId);
@@ -257,6 +262,17 @@ public final class VoicePlayerManager implements PluginMessageListener, Listener
     private void completeEnable(UUID playerId, long requestId, String playerName, boolean requestedForceMuted,
                                 VoiceCredentials credentials, Throwable error) {
         if (!Long.valueOf(requestId).equals(pendingRequests.get(playerId))) return;
+        if (hasPendingModerationOperation(playerId, plugin.getServerId(), plugin.getRoomName())) {
+            pendingRequests.remove(playerId);
+            failedRequestCooldowns.put(playerId, System.currentTimeMillis() + FAILURE_COOLDOWN_MILLIS);
+            plugin.getLogger().fine("Deferring voice token delivery while moderation is pending for " + playerId + ".");
+            return;
+        }
+        if (accessProvider != null && hasPendingAccessDenial(playerId, plugin.getServerId(), plugin.getRoomName())) {
+            pendingRequests.remove(playerId);
+            failedRequestCooldowns.put(playerId, System.currentTimeMillis() + FAILURE_COOLDOWN_MILLIS);
+            return;
+        }
         boolean currentForceMuted = forceMuted.contains(playerId);
         if (currentForceMuted != requestedForceMuted) {
             requestCredentials(playerId, playerName, requestId, currentForceMuted);
@@ -773,6 +789,20 @@ public final class VoicePlayerManager implements PluginMessageListener, Listener
     private Map<String, Object> snapshotSection(String path) {
         var section = stateConfig.getConfigurationSection(path);
         return section == null ? null : new HashMap<>(section.getValues(false));
+    }
+
+    public boolean hasPendingModerationOperation(UUID playerId, String serverId, String room) {
+        String path = PENDING_MODERATION_OPERATIONS_PATH + "."
+                + moderationScopeKey(playerId, serverId, room);
+        return stateConfig.getConfigurationSection(path) != null;
+    }
+
+    private boolean hasPendingAccessDenial(UUID playerId, String serverId, String room) {
+        AccessMarker scope = new AccessMarker(playerId, serverId, room, 0L, new UUID(0L, 0L));
+        if (findPendingDenial(scope) != null) return true;
+        String id = playerId.toString();
+        return stateConfig.getStringList(LEGACY_REMOTE_ALLOWED_PLAYERS_PATH).contains(id)
+                || stateConfig.getStringList(LEGACY_PENDING_DENIALS_PATH).contains(id);
     }
 
     private boolean isPendingModerationOperationCurrent(ModerationOperation operation) {
