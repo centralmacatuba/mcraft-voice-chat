@@ -10,6 +10,7 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
 import java.util.List;
+import java.util.PriorityQueue;
 import java.util.UUID;
 
 public final class VoiceProximityService {
@@ -48,34 +49,43 @@ public final class VoiceProximityService {
             JsonArray nearby = new JsonArray();
             JsonArray muted = new JsonArray();
 
-            List<PlayerSnapshot> candidates = index.candidates(
+            Comparator<NearbyCandidate> nearestFirst = Comparator
+                    .comparingDouble(NearbyCandidate::distanceSquared)
+                    .thenComparing(candidate -> candidate.snapshot().player().getUniqueId());
+            PriorityQueue<NearbyCandidate> nearest = new PriorityQueue<>(
+                    VoicePlayerManager.MAX_NEARBY_PLAYERS, nearestFirst.reversed());
+            for (PlayerSnapshot candidate : index.candidates(
                     listenerSnapshot.worldId(), listenerSnapshot.location().getX(),
-                    listenerSnapshot.location().getZ());
-            candidates.sort(Comparator
-                    .comparingDouble((PlayerSnapshot candidate) ->
-                            listenerSnapshot.location().distanceSquared(candidate.location()))
-                    .thenComparing(candidate -> candidate.player().getUniqueId()));
-
-            for (PlayerSnapshot speakerSnapshot : candidates) {
-                Player speaker = speakerSnapshot.player();
+                    listenerSnapshot.location().getZ())) {
+                Player speaker = candidate.player();
                 if (speaker.getUniqueId().equals(listener.getUniqueId()) || !speaker.isOnline()) continue;
-                if (listenerSnapshot.location().distanceSquared(speakerSnapshot.location()) > hearingRangeSquared) {
-                    continue;
+                double distanceSquared = listenerSnapshot.location().distanceSquared(candidate.location());
+                if (distanceSquared > hearingRangeSquared) continue;
+                NearbyCandidate eligible = new NearbyCandidate(candidate, distanceSquared);
+                if (nearest.size() < VoicePlayerManager.MAX_NEARBY_PLAYERS) {
+                    nearest.add(eligible);
+                } else if (nearestFirst.compare(eligible, nearest.peek()) < 0) {
+                    nearest.poll();
+                    nearest.add(eligible);
                 }
+            }
 
+            List<NearbyCandidate> selected = new ArrayList<>(nearest);
+            selected.sort(nearestFirst);
+            for (NearbyCandidate selectedCandidate : selected) {
+                Player speaker = selectedCandidate.snapshot().player();
                 UUID speakerId = speaker.getUniqueId();
                 JsonObject entry = new JsonObject();
                 entry.addProperty("identity", speakerId.toString());
                 entry.addProperty("username", speaker.getName());
                 nearby.add(entry);
                 if (playerManager.isForceMuted(speakerId)) muted.add(speakerId.toString());
-                // Candidates are already sorted by distance and UUID. Stop after the same
-                // eligible-player cap enforced by sendNearby to avoid building discarded JSON.
-                if (nearby.size() >= VoicePlayerManager.MAX_NEARBY_PLAYERS) break;
             }
             playerManager.sendNearby(listener, nearby, muted);
         }
     }
+
+    private record NearbyCandidate(PlayerSnapshot snapshot, double distanceSquared) { }
 
     private record PlayerSnapshot(Player player, Location location) {
         private UUID worldId() {
