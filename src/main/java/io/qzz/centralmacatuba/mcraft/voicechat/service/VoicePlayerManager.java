@@ -97,6 +97,8 @@ public final class VoicePlayerManager implements PluginMessageListener, Listener
     private final Map<UUID, Long> malformedLogTimes = new HashMap<>();
     private final Map<UUID, String> lastNearbyPayloads = new HashMap<>();
     private final Set<UUID> forceMuted = new HashSet<>();
+    private final Set<String> recoveryBlockedAccessScopes = new HashSet<>();
+    private final Set<String> recoveryBlockedLegacyPlayers = new HashSet<>();
     private final Map<UUID, Boolean> remotePermissionStates = new HashMap<>();
     private final Map<UUID, Boolean> pendingPermissionStates = new HashMap<>();
     private final Map<UUID, Long> latestPermissionRevisions = new HashMap<>();
@@ -799,10 +801,8 @@ public final class VoicePlayerManager implements PluginMessageListener, Listener
 
     private boolean hasPendingAccessDenial(UUID playerId, String serverId, String room) {
         AccessMarker scope = new AccessMarker(playerId, serverId, room, 0L, new UUID(0L, 0L));
-        if (findPendingDenial(scope) != null) return true;
-        String id = playerId.toString();
-        return stateConfig.getStringList(LEGACY_REMOTE_ALLOWED_PLAYERS_PATH).contains(id)
-                || stateConfig.getStringList(LEGACY_PENDING_DENIALS_PATH).contains(id);
+        if (recoveryBlockedAccessScopes.contains(scope.key()) || findPendingDenial(scope) != null) return true;
+        return recoveryBlockedLegacyPlayers.contains(playerId.toString());
     }
 
     private boolean isPendingModerationOperationCurrent(ModerationOperation operation) {
@@ -1176,6 +1176,10 @@ public final class VoicePlayerManager implements PluginMessageListener, Listener
                 if (!finalizeOnSuccess) return;
                 try {
                     persistRemoteAccessMarkers(marker, false, true);
+                    if (findPendingDenial(marker) == null
+                            && !readAccessMarkers(REMOTE_ALLOWED_SCOPES_PATH).containsKey(marker.key())) {
+                        recoveryBlockedAccessScopes.remove(marker.key());
+                    }
                     recoveredAccessRetryAttempts.remove(marker.key());
                 } catch (IOException exception) {
                     plugin.getLogger().log(Level.SEVERE,
@@ -1207,7 +1211,9 @@ public final class VoicePlayerManager implements PluginMessageListener, Listener
     public void reconcilePendingAccessDenials() {
         if (accessProvider == null) return;
         Map<String, AccessMarker> markers = readAccessMarkers(REMOTE_ALLOWED_SCOPES_PATH);
+        recoveryBlockedAccessScopes.addAll(markers.keySet());
         for (AccessMarker pending : readAccessMarkers(PENDING_DENIAL_SCOPES_PATH).values()) {
+            recoveryBlockedAccessScopes.add(pending.key());
             AccessMarker existing = markers.get(pending.key());
             if (existing == null || pending.revision() >= existing.revision()) {
                 markers.put(pending.key(), pending);
@@ -1219,6 +1225,7 @@ public final class VoicePlayerManager implements PluginMessageListener, Listener
         // but retain the legacy IDs and warn so operators know an old scope may require manual cleanup.
         Set<String> legacyIds = new LinkedHashSet<>(stateConfig.getStringList(LEGACY_REMOTE_ALLOWED_PLAYERS_PATH));
         legacyIds.addAll(stateConfig.getStringList(LEGACY_PENDING_DENIALS_PATH));
+        recoveryBlockedLegacyPlayers.addAll(legacyIds);
         for (String value : legacyIds) {
             try {
                 UUID playerId = UUID.fromString(value);
