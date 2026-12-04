@@ -784,6 +784,7 @@ public final class VoicePlayerManager implements PluginMessageListener, Listener
     }
 
     private void scheduleModerationRetry(ModerationOperation operation) {
+        if (!isPendingModerationOperationCurrent(operation)) return;
         String operationKey = moderationScopeKey(
                 operation.playerId(), operation.serverId(), operation.room());
         int attempt = moderationRetryAttempts.merge(operationKey, 1, Integer::sum);
