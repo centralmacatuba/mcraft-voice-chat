@@ -37,6 +37,11 @@ public final class HttpVoiceModerationProvider implements VoiceModerationProvide
         this.client = Objects.requireNonNull(client, "client");
     }
 
+    private static boolean isValidIdentifier(String value) {
+        return value != null && !value.isBlank() && value.length() <= 128
+                && value.chars().noneMatch(Character::isISOControl);
+    }
+
     private static HttpResponse.BodyHandler<Void> cancelUnusedResponseBody() {
         return responseInfo -> new HttpResponse.BodySubscriber<>() {
             private final java.util.concurrent.CompletionStage<Void> body =
@@ -61,9 +66,10 @@ public final class HttpVoiceModerationProvider implements VoiceModerationProvide
     @Override
     public CompletableFuture<Void> setMuted(UUID playerUuid, String serverId, String room, boolean muted,
                                             long revision, UUID operationId) {
-        if (revision < 1 || operationId == null) {
-            return CompletableFuture.failedFuture(
-                    new IllegalArgumentException("Moderation revision and operation ID are required."));
+        if (playerUuid == null || revision < 1 || operationId == null
+                || !isValidIdentifier(serverId) || !isValidIdentifier(room)) {
+            return CompletableFuture.failedFuture(new IllegalArgumentException(
+                    "A player UUID, positive revision, operation ID, server ID, and room are required."));
         }
         JsonObject body = new JsonObject();
         body.addProperty("playerUuid", playerUuid.toString());
