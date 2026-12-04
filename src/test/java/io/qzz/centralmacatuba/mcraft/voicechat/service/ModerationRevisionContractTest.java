@@ -8,6 +8,10 @@ import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+/**
+ * In-memory executable model of the backend contract; this does not test a production backend implementation.
+ * The deployed backend must independently test atomic revision CAS, idempotency, and LiveKit side-effect fencing.
+ */
 class ModerationRevisionContractTest {
     @Test
     void lateOlderMutationCannotOverwriteNewerAcceptedRevisionWithinScope() {
