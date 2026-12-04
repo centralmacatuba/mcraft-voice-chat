@@ -75,6 +75,67 @@ class VoicePlayerManagerPermissionTest {
     }
 
     @Test
+    void doesNotDeliverTokenWhileScopedModerationOperationIsPending() throws Exception {
+        Player player = addVoicePlayer();
+        AtomicInteger tokenRequests = new AtomicInteger();
+        VoicePlayerManager manager = new VoicePlayerManager(plugin,
+                (uuid, username, serverId, room, forceMuted) -> {
+                    tokenRequests.incrementAndGet();
+                    return CompletableFuture.completedFuture(credentials());
+                });
+        manager.prepareModerationOperation(player.getUniqueId(), plugin.getServerId(), plugin.getRoomName(), true);
+
+        manager.onPluginMessageReceived(VoiceMessageCodec.CHANNEL, player,
+                VoiceMessageCodec.encode("enable", new JsonObject()));
+        server.getScheduler().performOneTick();
+
+        assertEquals(1, tokenRequests.get());
+        assertTrue(manager.getActivePlayers().isEmpty(),
+                "A token response must not be delivered while the scoped moderation operation is unresolved.");
+        assertTrue(manager.hasPendingModerationOperation(
+                player.getUniqueId(), plugin.getServerId(), plugin.getRoomName()));
+    }
+
+    @Test
+    void blocksNewAdmissionUntilRecoveredDenialIsAcknowledged() throws Exception {
+        Player player = addVoicePlayer();
+        UUID playerId = player.getUniqueId();
+        YamlConfiguration state = new YamlConfiguration();
+        state.set("voice-chat.access-control.remote-allowed-scopes",
+                List.of(accessMarker(playerId, plugin.getServerId(), plugin.getRoomName(), 4L, UUID.randomUUID())));
+        state.save(new File(plugin.getDataFolder(), "state.yml"));
+
+        AtomicInteger tokenRequests = new AtomicInteger();
+        List<CompletableFuture<Void>> accessResponses = new ArrayList<>();
+        VoiceAccessProvider accessProvider = (uuid, serverId, room, allowed, revision, operationId) -> {
+            assertFalse(allowed, "Startup recovery must revoke the previously admitted scope.");
+            CompletableFuture<Void> response = new CompletableFuture<>();
+            accessResponses.add(response);
+            return response;
+        };
+        VoicePlayerManager manager = new VoicePlayerManager(plugin,
+                (uuid, username, serverId, room, forceMuted) -> {
+                    tokenRequests.incrementAndGet();
+                    return CompletableFuture.completedFuture(credentials());
+                }, accessProvider);
+        manager.reconcilePendingAccessDenials();
+
+        manager.onPluginMessageReceived(VoiceMessageCodec.CHANNEL, player,
+                VoiceMessageCodec.encode("enable", new JsonObject()));
+        assertEquals(0, tokenRequests.get(),
+                "A new grant must wait until the recovered denial is acknowledged.");
+        assertTrue(manager.getActivePlayers().isEmpty());
+
+        accessResponses.get(0).complete(null);
+        server.getScheduler().performOneTick();
+        manager.onPluginMessageReceived(VoiceMessageCodec.CHANNEL, player,
+                VoiceMessageCodec.encode("enable", new JsonObject()));
+        server.getScheduler().performOneTick();
+        assertEquals(1, tokenRequests.get(),
+                "Admission may proceed after the prior scoped denial is durably acknowledged.");
+    }
+
+    @Test
     void removesAnActiveSessionWhenUsePermissionIsRevoked() throws Exception {
         Player player = addVoicePlayer();
         VoicePlayerManager manager = new VoicePlayerManager(plugin,
