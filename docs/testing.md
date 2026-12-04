@@ -2,7 +2,7 @@
 
 ## Automated Paper lifecycle integration tests
 
-The Gradle test suite includes MockBukkit-based integration tests. They boot a simulated Paper server, load the actual plugin from its descriptor/resources, verify that the plugin remains enabled when optional backend configuration is absent, and dispatch both `/mcraftvoice status` and its `/mcvoice` alias. These tests run in CI with `./gradlew test`.
+The Gradle test suite includes MockBukkit-based integration tests. They boot a simulated Paper server, load the actual plugin from its descriptor/resources, verify that the plugin remains enabled when optional backend configuration is absent, and dispatch both `/mcraftvoice status` and its `/mwcvoice` alias. These tests run in CI with `./gradlew test`.
 
 MockBukkit is not a real Paper server and does not implement the Minecraft Web Client, a production token backend, or LiveKit/WebRTC. Passing these tests proves only the tested plugin lifecycle and command-registration behavior. Use the manual end-to-end plan below for interoperability validation.
 
@@ -10,7 +10,7 @@ MockBukkit is not a real Paper server and does not implement the Minecraft Web C
 
 The token and moderation HTTP providers are tested through an injected JDK `HttpClient` boundary stub. These deterministic tests cover successful responses, authentication/request metadata, non-2xx responses, redirects being treated as failures (without a second request), connection failures, request timeouts, unexpected token rooms, and oversized token responses. They verify provider behavior without depending on external services.
 
-These are HTTP-client boundary tests, not TLS/socket interoperability tests. The providers still require HTTPS endpoints in production, and the real backend/LiveKit integration remains part of the manual end-to-end plan.
+The `ModerationRevisionContractTest` is a small in-memory model of the documented backend contract; it does not execute production backend code and must not be treated as evidence that a deployed backend enforces compare-and-set or LiveKit fencing. These are HTTP-client boundary tests, not TLS/socket interoperability tests. The providers still require HTTPS endpoints in production, and the real backend/LiveKit integration remains part of the manual end-to-end plan.
 
 ## Automated proximity correctness and scale checks
 
