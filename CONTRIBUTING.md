@@ -35,7 +35,7 @@ The dependency vulnerability audit and GitHub Dependency Graph submission use ad
 ./gradlew --write-verification-metadata sha256 -PdependencyAudit -PdependencyGraphAudit resolveAuditConfigurations resolveDependencyGraphPlugin help
 ```
 
-Review the generated checksums before committing them. The bootstrap workflow independently validates newly generated Maven artifact checksums against Maven Central and Google's Maven Central mirror. Do not disable verification to make an unknown dependency pass.
+Review the generated checksums before committing them. The bootstrap workflow independently validates Maven artifacts against Maven Central and Google's Maven Central mirror. The `org.gradle:github-dependency-graph-gradle-plugin` artifact is validated only against the Gradle Plugin Portal and is not independently compared with those Maven sources. Do not disable verification to make an unknown dependency pass.
 
 ## Commit messages and releases
 
