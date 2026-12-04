@@ -828,7 +828,7 @@ class VoicePlayerManagerPermissionTest {
     }
 
     @Test
-    void lateRecoveredDenialAcknowledgementCannotEraseANewerGrant() throws Exception {
+    void blocksNewGrantUntilRecoveredDenialIsAcknowledged() throws Exception {
         Player player = addVoicePlayer();
         UUID playerId = player.getUniqueId();
         YamlConfiguration state = new YamlConfiguration();
@@ -842,6 +842,7 @@ class VoicePlayerManagerPermissionTest {
         VoiceAccessProvider accessProvider = (uuid, serverId, room, allowed, revision, operationId) -> {
             allowedStates.add(allowed);
             revisions.add(revision);
+            if (allowed) return CompletableFuture.completedFuture(null);
             CompletableFuture<Void> response = new CompletableFuture<>();
             responses.add(response);
             return response;
@@ -853,18 +854,22 @@ class VoicePlayerManagerPermissionTest {
         manager.onPluginMessageReceived(VoiceMessageCodec.CHANNEL, player,
                 VoiceMessageCodec.encode("enable", new JsonObject()));
 
+        assertEquals(List.of(false), allowedStates,
+                "A new grant must remain blocked while the recovered denial is unresolved.");
+        assertEquals(List.of(3L), revisions);
+
+        responses.get(0).complete(null);
+        server.getScheduler().performOneTick();
+        manager.onPluginMessageReceived(VoiceMessageCodec.CHANNEL, player,
+                VoiceMessageCodec.encode("enable", new JsonObject()));
         assertEquals(List.of(false, true), allowedStates);
         assertEquals(List.of(3L, 4L), revisions);
 
         responses.get(1).complete(null);
         server.getScheduler().performOneTick();
-        responses.get(0).complete(null);
-        server.getScheduler().performOneTick();
-
         YamlConfiguration reconciled = YamlConfiguration.loadConfiguration(
                 new File(plugin.getDataFolder(), "state.yml"));
-        assertEquals(1, reconciled.getStringList("voice-chat.access-control.remote-allowed-scopes").size(),
-                "A late denial acknowledgement must preserve the newer durable grant marker.");
+        assertEquals(1, reconciled.getStringList("voice-chat.access-control.remote-allowed-scopes").size());
         assertTrue(reconciled.getStringList("voice-chat.access-control.pending-denial-scopes").isEmpty());
     }
 
