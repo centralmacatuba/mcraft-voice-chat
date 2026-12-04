@@ -886,7 +886,7 @@ class VoicePlayerManagerPermissionTest {
     }
 
     @Test
-    void discardsScheduledRecoveredDenialAfterANewerGrantSupersedesIt() throws Exception {
+    void keepsNewGrantBlockedUntilRecoveredDenialRetrySucceeds() throws Exception {
         Player player = addVoicePlayer();
         UUID playerId = player.getUniqueId();
         YamlConfiguration state = new YamlConfiguration();
@@ -911,18 +911,26 @@ class VoicePlayerManagerPermissionTest {
 
         responses.get(0).completeExceptionally(new IllegalStateException("temporary backend failure"));
         server.getScheduler().performOneTick();
+        manager.onPluginMessageReceived(VoiceMessageCodec.CHANNEL, player,
+                VoiceMessageCodec.encode("enable", new JsonObject()));
+        assertEquals(List.of(false), allowedStates,
+                "A failed recovered denial must continue blocking a new grant.");
+
+        for (int tick = 0; tick < 110; tick++) server.getScheduler().performOneTick();
+        assertEquals(List.of(false, false), allowedStates,
+                "The durable recovered denial must be retried before any new grant.");
+        responses.get(1).complete(null);
+        server.getScheduler().performOneTick();
 
         manager.onPluginMessageReceived(VoiceMessageCodec.CHANNEL, player,
                 VoiceMessageCodec.encode("enable", new JsonObject()));
-        assertEquals(List.of(false, true), allowedStates);
-        responses.get(1).complete(null);
+        assertEquals(List.of(false, false, true), allowedStates);
+        responses.get(2).complete(null);
         server.getScheduler().performOneTick();
-        server.getScheduler().performOneTick();
-
         for (int tick = 0; tick < 110; tick++) server.getScheduler().performOneTick();
 
-        assertEquals(List.of(false, true), allowedStates,
-                "The stale scheduled denial must not revoke the newer acknowledged grant.");
+        assertEquals(List.of(false, false, true), allowedStates,
+                "No stale recovered-denial retry may revoke the newer acknowledged grant.");
     }
 
     private static String accessMarker(UUID playerId, String serverId, String room, long revision, UUID operationId) {
