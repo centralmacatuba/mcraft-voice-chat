@@ -3,6 +3,10 @@ package io.qzz.centralmacatuba.mcraft.voicechat.protocol;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import com.google.gson.Strictness;
+import com.google.gson.stream.JsonReader;
+import com.google.gson.stream.JsonToken;
+import java.io.StringReader;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.DataInputStream;
@@ -28,43 +32,21 @@ public final class VoiceMessageCodec {
             String json = readPString(input);
             if (input.available() != 0) throw new IOException("Unexpected trailing bytes in voice packet.");
             if (action.isBlank()) throw new IOException("Voice action cannot be empty.");
-            validateJsonNestingDepth(json);
             JsonElement parsed;
-            try {
-                parsed = JsonParser.parseString(json.isBlank() ? "{}" : json);
+            try (JsonReader reader = new JsonReader(new StringReader(json.isBlank() ? "{}" : json))) {
+                reader.setStrictness(Strictness.STRICT);
+                reader.setNestingLimit(MAX_JSON_NESTING_DEPTH);
+                parsed = JsonParser.parseReader(reader);
+                if (reader.peek() != JsonToken.END_DOCUMENT) {
+                    throw new IOException("Unexpected trailing JSON content in voice payload.");
+                }
+            } catch (IOException exception) {
+                throw exception;
             } catch (RuntimeException exception) {
                 throw new IOException("Voice payload contains invalid JSON.", exception);
             }
             if (!parsed.isJsonObject()) throw new IOException("Voice payload must be a JSON object.");
             return new VoiceMessage(action, parsed.getAsJsonObject());
-        }
-    }
-
-    private static void validateJsonNestingDepth(String json) throws IOException {
-        int depth = 0;
-        boolean inString = false;
-        boolean escaped = false;
-        for (int i = 0; i < json.length(); i++) {
-            char current = json.charAt(i);
-            if (inString) {
-                if (escaped) {
-                    escaped = false;
-                } else if (current == '\\') {
-                    escaped = true;
-                } else if (current == '"') {
-                    inString = false;
-                }
-                continue;
-            }
-            if (current == '"') {
-                inString = true;
-            } else if (current == '{' || current == '[') {
-                if (++depth > MAX_JSON_NESTING_DEPTH) {
-                    throw new IOException("Voice payload exceeds the maximum JSON nesting depth.");
-                }
-            } else if (current == '}' || current == ']') {
-                depth--;
-            }
         }
     }
 
