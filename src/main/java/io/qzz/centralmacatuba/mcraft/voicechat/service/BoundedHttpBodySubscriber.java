@@ -38,8 +38,10 @@ final class BoundedHttpBodySubscriber implements HttpResponse.BodySubscriber<byt
             throw new IllegalArgumentException("Body limit and timeout must be positive.");
         }
         this.maximumBytes = maximumBytes;
-        ACTIVE.add(this);
-        this.deadline = timer().schedule(this::expire, timeout.toNanos(), TimeUnit.NANOSECONDS);
+        synchronized (TIMER_LOCK) {
+            ACTIVE.add(this);
+            this.deadline = timer().schedule(this::expire, timeout.toNanos(), TimeUnit.NANOSECONDS);
+        }
         body.whenComplete((ignored, error) -> {
             deadline.cancel(false);
             ACTIVE.remove(this);
