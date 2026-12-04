@@ -2,7 +2,7 @@
 
 ## Testes automatizados do ciclo de vida Paper
 
-A suíte Gradle inclui testes de integração com MockBukkit. Eles iniciam um servidor Paper simulado, carregam o plugin real a partir do descritor e dos recursos, verificam que o plugin permanece ativo quando a configuração opcional do backend está ausente e executam `/mcraftvoice status` e o apelido `/mcvoice`. Esses testes são executados na CI por `./gradlew test`.
+A suíte Gradle inclui testes de integração com MockBukkit. O teste `ModerationRevisionContractTest` é apenas um modelo em memória do contrato esperado do backend; ele não executa código de produção do backend nem comprova compare-and-set ou fencing do LiveKit em uma implantação real. Eles iniciam um servidor Paper simulado, carregam o plugin real a partir do descritor e dos recursos, verificam que o plugin permanece ativo quando a configuração opcional do backend está ausente e executam `/mcraftvoice status` e o alias `/mwcvoice`. Esses testes são executados na CI por `./gradlew test`.
 
 MockBukkit não é um servidor Paper real e não implementa o Minecraft Web Client, um backend de tokens de produção nem LiveKit/WebRTC. A aprovação desses testes comprova somente o ciclo de vida e o registro de comandos cobertos. Use o plano ponta a ponta abaixo para validar interoperabilidade real.
 
