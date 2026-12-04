@@ -88,13 +88,9 @@ class McraftVoiceChatPluginIntegrationTest {
     }
 
     private static String validBearerTokenEnvironmentVariable() {
-        return System.getenv().entrySet().stream()
-                .filter(entry -> !entry.getKey().matches("(?i).*(TOKEN|KEY|SECRET|PASSWORD).*")
-                        && entry.getValue() != null
-                        && entry.getValue().matches("[A-Za-z0-9\\-._~+/]+=*"))
-                .map(java.util.Map.Entry::getKey)
-                .findFirst()
-                .orElseThrow(() -> new AssertionError("A safe synthetic environment value is required."));
+        assertEquals("synthetic-test-bearer-token", System.getenv("MCRAFT_TEST_BEARER_TOKEN"),
+                "Gradle must provide the deterministic synthetic credential to lifecycle tests.");
+        return "MCRAFT_TEST_BEARER_TOKEN";
     }
 
     @Test
