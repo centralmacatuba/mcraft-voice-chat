@@ -48,6 +48,27 @@ class ProximitySpatialIndexTest {
     }
 
     @Test
+    void includesFloatingPointBoundaryCandidateButLeavesExactRangeFilteringToCaller() {
+        UUID world = UUID.randomUUID();
+        ProximitySpatialIndex<String> index = new ProximitySpatialIndex<>(32.0);
+        double listenerX = -1.0e-15;
+        double inRangeX = 32.0;
+        double outsideRangeX = Math.nextUp(32.0);
+        index.add("boundary", world, inRangeX, 0.0);
+        index.add("outside", world, outsideRangeX, 0.0);
+
+        List<String> candidates = index.candidates(world, listenerX, 0.0);
+
+        assertTrue(candidates.contains("boundary"),
+                "The grid must include a candidate accepted by double-precision distance filtering.");
+        assertTrue(candidates.contains("outside"),
+                "The conservative query may include a nearby extra candidate.");
+        assertTrue(Math.pow(inRangeX - listenerX, 2) <= 32.0 * 32.0);
+        assertTrue(Math.pow(outsideRangeX - listenerX, 2) > 32.0 * 32.0,
+                "The caller's exact distance check must still exclude candidates outside the hearing range.");
+    }
+
+    @Test
     void prunesLargeSparseWorldToNearbyGridCells() {
         UUID world = UUID.randomUUID();
         ProximitySpatialIndex<Integer> index = new ProximitySpatialIndex<>(32.0);
