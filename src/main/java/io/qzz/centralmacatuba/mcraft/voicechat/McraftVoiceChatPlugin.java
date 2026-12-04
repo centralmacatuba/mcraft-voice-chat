@@ -143,6 +143,10 @@ public class McraftVoiceChatPlugin extends JavaPlugin {
         getServer().getMessenger().registerIncomingPluginChannel(this, VoiceMessageCodec.CHANNEL, playerManager);
         getServer().getMessenger().registerOutgoingPluginChannel(this, VoiceMessageCodec.CHANNEL);
         getServer().getPluginManager().registerEvents(playerManager, this);
+        // Players may already be online when this plugin is enabled/reloaded.
+        for (org.bukkit.entity.Player onlinePlayer : Bukkit.getOnlinePlayers()) {
+            playerManager.announceAvailable(onlinePlayer);
+        }
 
         // Keep the scheduler interval within 1 tick (50 ms) and 1200 ticks (60 s).
         long interval = Math.max(1, Math.min(1_200,
@@ -160,6 +164,7 @@ public class McraftVoiceChatPlugin extends JavaPlugin {
     @Override
     public void onDisable() {
         if (playerManager != null) playerManager.shutdown();
+        HttpVoiceTokenProvider.shutdownPendingRequests();
         getServer().getMessenger().unregisterIncomingPluginChannel(this);
         getServer().getMessenger().unregisterOutgoingPluginChannel(this);
     }
