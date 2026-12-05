@@ -78,7 +78,7 @@ Defina `MCRAFT_VOICE_BACKEND_TOKEN` no ambiente do processo Paper. Não coloque 
 voice-chat:
   enabled: true
   token-provider:
-    endpoint: "https://backend.example/voice/token"
+    endpoint: "https://backend.example/v1/voice/token"
     bearer-token-env: "MCRAFT_VOICE_BACKEND_TOKEN"
     request-timeout-seconds: 10
     max-token-lifetime-seconds: 600
@@ -89,10 +89,10 @@ voice-chat:
     hearing-range: 32.0
     moderated: true
   access-control:
-    endpoint: "https://backend.example/voice/access"
+    endpoint: "https://backend.example/v1/voice/access-control"
     permission-check-interval-ticks: 20
   moderation:
-    endpoint: "https://backend.example/voice/moderation"
+    endpoint: "https://backend.example/v1/voice/moderation"
   proximity:
     update-interval-ticks: 10
 ```
