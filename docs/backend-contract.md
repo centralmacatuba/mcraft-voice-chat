@@ -4,7 +4,7 @@ This document defines the server-to-server contract consumed by the Paper plugin
 
 ## Security requirements
 
-- Expose both endpoints over HTTPS.
+- Expose all backend API endpoints over HTTPS.
 - Authenticate the Paper server with the configured Bearer token. Use a distinct, high-entropy credential per server installation.
 - Bind each credential to its authorized `serverId` and allowed rooms. The token, access-control, and moderation endpoints must validate every requested server/room pair against the authenticated credential; never trust payload fields alone.
 - Never return the LiveKit API secret.
@@ -13,6 +13,18 @@ This document defines the server-to-server contract consumed by the Paper plugin
 - Never log Authorization headers, JWTs, or full response bodies.
 - Do not redirect requests to another host.
 - Require LiveKit URLs to use WSS. Insecure WS is disabled by default and may only be opted into for loopback local testing with `voice-chat.token-provider.allow-insecure-loopback: true`.
+
+## HTTP route mapping
+
+When using the `centralmacatuba/mcraft` backend, configure the complete endpoint URLs as follows:
+
+| Plugin setting | Backend route |
+| --- | --- |
+| `voice-chat.token-provider.endpoint` | `POST /v1/voice/token` |
+| `voice-chat.access-control.endpoint` | `POST /v1/voice/access-control` |
+| `voice-chat.moderation.endpoint` | `POST /v1/voice/moderation` |
+
+The plugin sends requests to the configured URL as-is; it does not append route suffixes.
 
 ## Token endpoint
 
