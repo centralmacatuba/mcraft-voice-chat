@@ -14,6 +14,18 @@ Este documento define o contrato servidor-a-servidor consumido pelo plugin Paper
 - Não redirecione requisições para outro host.
 - Exija URLs LiveKit com WSS. WS inseguro fica desabilitado por padrão e só pode ser habilitado para testes locais em loopback com `voice-chat.token-provider.allow-insecure-loopback: true`.
 
+## Mapeamento de rotas HTTP
+
+Ao utilizar o backend de `centralmacatuba/mcraft`, configure as URLs completas:
+
+| Configuração do plugin | Rota do backend |
+| --- | --- |
+| `voice-chat.token-provider.endpoint` | `POST /v1/voice/token` |
+| `voice-chat.access-control.endpoint` | `POST /v1/voice/access-control` |
+| `voice-chat.moderation.endpoint` | `POST /v1/voice/moderation` |
+
+O plugin envia a requisição exatamente para a URL configurada; ele não acrescenta sufixos de rota.
+
 ## Endpoint de tokens
 
 **Requisição:** `POST <token-provider.endpoint>`
