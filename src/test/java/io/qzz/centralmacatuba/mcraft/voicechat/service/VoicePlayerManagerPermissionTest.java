@@ -868,7 +868,6 @@ class VoicePlayerManagerPermissionTest {
         assertEquals(List.of(false, true), allowedStates);
         assertEquals(List.of(3L, 4L), revisions);
 
-        responses.get(1).complete(null);
         server.getScheduler().performOneTick();
         YamlConfiguration reconciled = YamlConfiguration.loadConfiguration(
                 new File(plugin.getDataFolder(), "state.yml"));
