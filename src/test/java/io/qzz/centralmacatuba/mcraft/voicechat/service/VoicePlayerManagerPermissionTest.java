@@ -226,7 +226,7 @@ class VoicePlayerManagerPermissionTest {
         YamlConfiguration state = YamlConfiguration.loadConfiguration(
                 new File(plugin.getDataFolder(), "state.yml"));
         assertFalse(state.contains("voice-chat.moderation.pending-operations."
-                + scopeKey(playerId, plugin.getServerId(), plugin.getRoomName())));
+                + VoicePlayerManager.moderationScopeKey(playerId, plugin.getServerId(), plugin.getRoomName())));
     }
 
     @Test
