@@ -61,11 +61,16 @@ jobs:
       - name: Test and build the exact release version
         env:
           RELEASE_TAG: ${{ github.event.release.tag_name }}
+          RELEASE_PRERELEASE: ${{ github.event.release.prerelease }}
         shell: bash
         run: |
           set -euo pipefail
-          [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?$ ]] || {
-            echo "::error::Release tag must use the vX.Y.Z semantic version format."
+          [[ "$RELEASE_PRERELEASE" == "false" ]] || {
+            echo "::error::Prerelease versions must not be published to the stable Hangar Release channel or as stable Modrinth versions."
+            exit 1
+          }
+          [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || {
+            echo "::error::Stable release tag must use the vX.Y.Z semantic version format."
             exit 1
           }
           ./gradlew --no-daemon --warning-mode all clean test build -PpluginVersion="${RELEASE_TAG#v}"
