@@ -113,7 +113,7 @@ jobs:
           files: |
             [
               {
-                "path": "build/libs/McraftVoiceChat.jar",
+                "path": "build/libs/McraftVoiceChat-*.jar",
                 "platforms": ["PAPER"]
               }
             ]
@@ -141,7 +141,7 @@ jobs:
           modrinth-id: ${{ vars.MODRINTH_PROJECT_ID }}
           modrinth-token: ${{ secrets.MODRINTH_TOKEN }}
           files: |
-            build/libs/McraftVoiceChat.jar
+            build/libs/McraftVoiceChat-*.jar
           name: Mcraft Voice Chat ${{ github.event.release.tag_name }}
           version: ${{ github.event.release.tag_name }}
           version-type: release
