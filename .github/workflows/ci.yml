@@ -5,9 +5,11 @@ on:
     branches:
       - principal
       - feat/initial-paper-implementation
+      - 'fix/**'
   pull_request:
     branches:
       - principal
+      - feat/initial-paper-implementation
   workflow_dispatch:
 
 permissions:
