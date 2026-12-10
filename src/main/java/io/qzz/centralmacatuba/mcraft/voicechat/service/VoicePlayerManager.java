@@ -64,7 +64,7 @@ public final class VoicePlayerManager implements PluginMessageListener, Listener
                     Long.parseLong(fields[3]), UUID.fromString(fields[4]));
         }
     }
-    private static String moderationScopeKey(UUID playerId, String serverId, String room) {
+    static String moderationScopeKey(UUID playerId, String serverId, String room) {
         Base64.Encoder encoder = Base64.getUrlEncoder().withoutPadding();
         return playerId + "|" + encoder.encodeToString(serverId.getBytes(StandardCharsets.UTF_8))
                 + "|" + encoder.encodeToString(room.getBytes(StandardCharsets.UTF_8));
