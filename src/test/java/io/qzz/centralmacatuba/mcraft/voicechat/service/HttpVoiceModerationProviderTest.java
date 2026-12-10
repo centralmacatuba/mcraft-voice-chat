@@ -62,7 +62,7 @@ class HttpVoiceModerationProviderTest {
         assertThrows(CompletionException.class,
                 () -> provider.setMuted(playerId, " ", "room", true, 1L, UUID.randomUUID()).join());
         assertThrows(CompletionException.class,
-                () -> provider.setMuted(playerId, "server", "room\\ninvalid", true, 1L, UUID.randomUUID()).join());
+                () -> provider.setMuted(playerId, "server", "room\ninvalid", true, 1L, UUID.randomUUID()).join());
         assertThrows(CompletionException.class,
                 () -> provider.setMuted(playerId, "s".repeat(129), "room", true, 1L, UUID.randomUUID()).join());
         assertEquals(0, client.callCount(), "Invalid identifiers must be rejected before HTTP dispatch.");
