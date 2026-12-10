@@ -130,6 +130,8 @@ The plugin JAR is generated in `build/libs/`. Gradle verifies dependency and met
 
 Releases use [Conventional Commits](https://www.conventionalcommits.org/) and [Release Please](https://github.com/googleapis/release-please). On pushes to `principal`, Release Please opens or updates a release pull request with the version and changelog. Merging that PR creates the `vX.Y.Z` tag and GitHub Release; the tag-triggered workflow then tests/builds the plugin and attaches the JAR to that existing release. Configure the repository secret `RELEASE_PLEASE_TOKEN` as described in [CONTRIBUTING.md](CONTRIBUTING.md). The manifest currently tracks `0.1.0` as the unreleased baseline.
 
+Publishing to Hangar and Modrinth is handled by `.github/workflows/publish-platforms.yml` after a GitHub Release is published. The workflow independently runs the full Gradle test/build for the release tag, then distributes that exact tested JAR to both platforms. Create the project listings first, then configure repository variables `HANGAR_PROJECT_SLUG` and `MODRINTH_PROJECT_ID`, plus repository secrets `HANGAR_TOKEN` (Hangar `create_version` permission) and `MODRINTH_TOKEN` (Modrinth `CREATE_VERSION` scope). The workflow fails early if any setting is missing and never publishes snapshots or ordinary branch builds. The Hangar listing must have a `Release` channel and declare Paper compatibility from `1.21.11`; Modrinth metadata is published as a server-side `paper` plugin for Minecraft `1.21.11` and Java 21.
+
 Velocity support and multi-server coordination are outside the initial scope.
 
 ## Contributing and security
