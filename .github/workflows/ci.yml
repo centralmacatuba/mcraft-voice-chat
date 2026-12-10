@@ -4,10 +4,10 @@ on:
   push:
     branches:
       - principal
-      - feat/initial-paper-implementation
   pull_request:
     branches:
       - principal
+      - feat/initial-paper-implementation
   workflow_dispatch:
 
 permissions:

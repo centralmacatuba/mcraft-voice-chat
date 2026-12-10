@@ -1,6 +1,6 @@
 # Contrato do backend de voz
 
-Este documento define o contrato servidor-a-servidor consumido pelo plugin Paper. O backend é um serviço separado e não é implementado nem hospedado por este repositório.
+Este documento define o contrato servidor-a-servidor normativo e independente de implementação consumido pelo plugin Paper público. O backend é um serviço separado e não é implementado nem hospedado por este repositório. O backend privado da Central Macatuba é apenas uma implementação possível, não um provedor obrigatório. Operadores independentes e desenvolvedores terceiros podem implementar backends compatíveis sem acesso àquele repositório privado. A compatibilidade é determinada pelas rotas HTTP, regras de autenticação, payloads, semântica das respostas, garantias de ordenação e requisitos de segurança deste documento — não pela identidade de um fornecedor nem por uma conta da Central Macatuba.
 
 ## Requisitos de segurança
 

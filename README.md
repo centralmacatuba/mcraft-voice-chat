@@ -60,7 +60,7 @@ Server → client: `available`, `config`, `nearby`.
 
 ## Backend integration
 
-The backend is a separate service and is not included in this repository. The plugin never receives the LiveKit API secret.
+The backend is a separate service and is not included in this repository. The plugin never receives the LiveKit API secret. The public HTTP contract is implementation-neutral: server owners may use the private Central Macatuba backend or operate an independent third-party implementation. Any compatible backend can be used by configuring its endpoint URLs and a server-specific Bearer credential; no Central Macatuba account, hosted service, or private backend access is required.
 
 See [Backend contract (English)](docs/backend-contract.md), [Manual integration test plan](docs/testing.md), and [Contrato do backend (Português)](docs/backend-contract.pt-BR.md).
 

@@ -60,7 +60,7 @@ Servidor → cliente: `available`, `config`, `nearby`.
 
 ## Integração com o backend
 
-O backend é um serviço separado e não está incluído neste repositório. O plugin nunca recebe o segredo da API LiveKit.
+O backend é um serviço separado e não está incluído neste repositório. O plugin nunca recebe o segredo da API LiveKit. O contrato HTTP público é independente de implementação: administradores podem utilizar o backend privado da Central Macatuba ou operar uma implementação própria de terceiros. Qualquer backend compatível pode ser utilizado configurando suas URLs de endpoint e um Bearer token exclusivo do servidor; não é necessária uma conta Central Macatuba, serviço hospedado pela Central ou acesso ao backend privado.
 
 Consulte o [contrato do backend em português](docs/backend-contract.pt-BR.md), o [plano de testes de integração](docs/testing.pt-BR.md) ou o [documento em inglês](docs/backend-contract.md).
 

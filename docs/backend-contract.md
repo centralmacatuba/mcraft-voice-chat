@@ -1,6 +1,6 @@
 # Voice backend contract
 
-This document defines the server-to-server contract consumed by the Paper plugin. The backend is a separate service and is not implemented or hosted by this repository.
+This document defines the normative, implementation-neutral server-to-server contract consumed by the public Paper plugin. The backend is a separate service and is not implemented or hosted by this repository. The private Central Macatuba backend is one possible implementation, not a required provider. Independent operators and third-party developers may implement compatible backends without access to that private repository. Compatibility is determined by this document's HTTP routes, authentication rules, payloads, response semantics, ordering guarantees, and security requirements—not by a vendor identity or a Central Macatuba account.
 
 ## Security requirements
 
