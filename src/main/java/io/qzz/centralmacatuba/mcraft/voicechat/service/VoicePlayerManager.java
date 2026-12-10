@@ -814,7 +814,7 @@ public final class VoicePlayerManager implements PluginMessageListener, Listener
 
     private boolean hasPendingAccessDenial(UUID playerId, String serverId, String room) {
         AccessMarker scope = new AccessMarker(playerId, serverId, room, 0L, new UUID(0L, 0L));
-        if (recoveryBlockedAccessScopes.contains(scope.key()) || findPendingDenial(scope) != null) return true;
+        if (recoveryBlockedAccessScopes.contains(scope.key())) return true;
         return recoveryBlockedLegacyPlayers.contains(playerId.toString());
     }
 
