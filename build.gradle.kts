@@ -13,7 +13,13 @@ buildscript {
 
 plugins {
     java
+    jacoco
 }
+
+jacoco {
+    toolVersion = "0.8.13"
+}
+
 
 // Dependency-Check is deliberately opt-in: regular builds retain their existing
 // dependency-verification graph; the security workflow enables the scanner explicitly.
@@ -148,6 +154,15 @@ tasks.test {
     useJUnitPlatform()
     // Deterministic synthetic credential for plugin lifecycle tests; never use host secrets.
     environment("MCRAFT_TEST_BEARER_TOKEN", "synthetic-test-bearer-token")
+    finalizedBy(tasks.jacocoTestReport)
+}
+
+tasks.jacocoTestReport {
+    dependsOn(tasks.test)
+    reports {
+        xml.required.set(true)
+        html.required.set(true)
+    }
 }
 
 tasks.register("verifyGuavaResolution") {
@@ -209,7 +224,7 @@ tasks.register("verifySecurityDependencyResolution") {
 }
 
 tasks.check {
-    dependsOn("verifyGuavaResolution", "verifySecurityDependencyResolution")
+    dependsOn("verifyGuavaResolution", "verifySecurityDependencyResolution", "jacocoTestReport")
 }
 
 tasks.processResources {
