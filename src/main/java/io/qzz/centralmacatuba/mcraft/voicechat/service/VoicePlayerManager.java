@@ -43,7 +43,7 @@ import java.util.logging.Level;
 public final class VoicePlayerManager implements PluginMessageListener, Listener {
     public record ModerationOperation(UUID playerId, String serverId, String room, boolean muted,
                                       long revision, UUID operationId) { }
-    private record AccessMarker(UUID playerId, String serverId, String room, long revision, UUID operationId) {
+    private record AccessMarker(UUID playerId, String serverId, String room, long revision, UUID operationId, String reason) {
         String key() {
             Base64.Encoder encoder = Base64.getUrlEncoder().withoutPadding();
             return playerId + "|" + encoder.encodeToString(serverId.getBytes(StandardCharsets.UTF_8))
@@ -53,16 +53,16 @@ public final class VoicePlayerManager implements PluginMessageListener, Listener
             Base64.Encoder encoder = Base64.getUrlEncoder().withoutPadding();
             return playerId + "|" + encoder.encodeToString(serverId.getBytes(StandardCharsets.UTF_8))
                     + "|" + encoder.encodeToString(room.getBytes(StandardCharsets.UTF_8))
-                    + "|" + revision + "|" + operationId;
+                    + "|" + revision + "|" + operationId + "|" + reason;
         }
         static AccessMarker parse(String value) {
             String[] fields = value.split("\\|", -1);
-            if (fields.length != 5) throw new IllegalArgumentException("Invalid access marker.");
+            if (fields.length != 5 && fields.length != 6) throw new IllegalArgumentException("Invalid access marker.");
             Base64.Decoder decoder = Base64.getUrlDecoder();
             return new AccessMarker(UUID.fromString(fields[0]),
                     new String(decoder.decode(fields[1]), StandardCharsets.UTF_8),
                     new String(decoder.decode(fields[2]), StandardCharsets.UTF_8),
-                    Long.parseLong(fields[3]), UUID.fromString(fields[4]));
+                    Long.parseLong(fields[3]), UUID.fromString(fields[4]), fields.length == 6 ? fields[5] : "recovery");
         }
     }
     static String moderationScopeKey(UUID playerId, String serverId, String room) {
@@ -183,7 +183,8 @@ public final class VoicePlayerManager implements PluginMessageListener, Listener
                     "Corrupt voice access recovery marker at " + path + "; refusing startup.");
             try {
                 AccessMarker marker = AccessMarker.parse(serialized);
-                if (marker.revision() < 1 || marker.serverId().isBlank() || marker.room().isBlank()) {
+                if (marker.revision() < 1 || marker.serverId().isBlank() || marker.room().isBlank()
+                        || marker.reason() == null || !marker.reason().matches("[a-z0-9-]{1,64}")) {
                     throw new IllegalArgumentException("Invalid access marker fields.");
                 }
             } catch (RuntimeException exception) {
@@ -273,7 +274,7 @@ public final class VoicePlayerManager implements PluginMessageListener, Listener
     public void onPlayerJoin(PlayerJoinEvent event) {
         Player player = event.getPlayer();
         if (accessProvider != null && !player.hasPermission("mcraftvoice.use")) {
-            syncPermissionState(player.getUniqueId(), false, null, player.getName(), false);
+            syncPermissionState(player.getUniqueId(), false, null, player.getName(), false, "permission-missing");
         }
         Bukkit.getScheduler().runTask(plugin, () -> announceAvailable(player));
     }
@@ -297,7 +298,7 @@ public final class VoicePlayerManager implements PluginMessageListener, Listener
         UUID playerId = player.getUniqueId();
         // Voice admission is tied to an online Paper session; prevent stale LiveKit reconnects after quit.
         if (accessProvider != null) {
-            syncPermissionState(playerId, false, null, player.getName(), false);
+            syncPermissionState(playerId, false, null, player.getName(), false, "player-quit");
         }
         disable(playerId);
         failedRequestCooldowns.remove(playerId);
@@ -338,7 +339,7 @@ public final class VoicePlayerManager implements PluginMessageListener, Listener
         pendingRequests.put(playerId, requestId);
         boolean requestedForceMuted = forceMuted.contains(playerId);
         if (accessProvider != null && !Boolean.TRUE.equals(remotePermissionStates.get(playerId))) {
-            syncPermissionState(player.getUniqueId(), true, requestId, playerName, requestedForceMuted);
+            syncPermissionState(player.getUniqueId(), true, requestId, playerName, requestedForceMuted, "permission-granted");
         } else {
             requestCredentials(playerId, playerName, requestId, requestedForceMuted);
         }
@@ -439,7 +440,7 @@ public final class VoicePlayerManager implements PluginMessageListener, Listener
                 // Drop local state immediately; the remote admission update is asynchronous.
                 disable(player.getUniqueId());
                 if (player.isOnline()) {
-                    syncPermissionState(player.getUniqueId(), false, null, player.getName(), false);
+                    syncPermissionState(player.getUniqueId(), false, null, player.getName(), false, "permission-revoked");
                 }
             }
         }
@@ -448,7 +449,7 @@ public final class VoicePlayerManager implements PluginMessageListener, Listener
             if (player == null || !player.isOnline() || !player.hasPermission("mcraftvoice.use")) {
                 pendingRequests.remove(pending.getKey(), pending.getValue());
                 if (player != null && player.isOnline()) {
-                    syncPermissionState(player.getUniqueId(), false, null, player.getName(), false);
+                    syncPermissionState(player.getUniqueId(), false, null, player.getName(), false, "permission-revoked");
                 }
             }
         }
@@ -456,7 +457,7 @@ public final class VoicePlayerManager implements PluginMessageListener, Listener
             // Also synchronize players who have no active voice session, and retry failed revocations.
             for (Player player : Bukkit.getOnlinePlayers()) {
                 if (!player.hasPermission("mcraftvoice.use")) {
-                    syncPermissionState(player.getUniqueId(), false, null, player.getName(), false);
+                    syncPermissionState(player.getUniqueId(), false, null, player.getName(), false, "permission-missing");
                 }
             }
         }
@@ -467,7 +468,7 @@ public final class VoicePlayerManager implements PluginMessageListener, Listener
      * access is revoked. Backend revisions fence late/out-of-order requests.
      */
     private void syncPermissionState(UUID playerId, boolean allowed, Long pendingRequestId,
-                                     String playerName, boolean requestedForceMuted) {
+                                     String playerName, boolean requestedForceMuted, String reason) {
         if (accessProvider == null) {
             if (pendingRequestId != null) {
                 requestCredentials(playerId, playerName, pendingRequestId, requestedForceMuted);
@@ -483,7 +484,7 @@ public final class VoicePlayerManager implements PluginMessageListener, Listener
         }
         if (!allowed && Boolean.FALSE.equals(remotePermissionStates.get(playerId)) && pendingState == null
                 && findPendingDenial(new AccessMarker(playerId, plugin.getServerId(), plugin.getRoomName(),
-                        0L, new UUID(0L, 0L))) == null) return;
+                        0L, new UUID(0L, 0L), "recovery")) == null) return;
         if (!allowed && Boolean.FALSE.equals(pendingState)) return;
         Long retryAt = permissionRetryAfter.get(playerId);
         if (!allowed && !Boolean.TRUE.equals(pendingState)
@@ -515,7 +516,7 @@ public final class VoicePlayerManager implements PluginMessageListener, Listener
         }
 
         UUID operationId = UUID.randomUUID();
-        AccessMarker marker = new AccessMarker(playerId, serverId, room, revision, operationId);
+        AccessMarker marker = new AccessMarker(playerId, serverId, room, revision, operationId, reason);
         try {
             // Persist the original server/room scope before dispatch so recovery never targets new config by mistake.
             persistRemoteAccessMarkers(marker, allowed, false);
@@ -540,7 +541,7 @@ public final class VoicePlayerManager implements PluginMessageListener, Listener
         latestPermissionRevisions.put(playerId, revision);
         final java.util.concurrent.CompletableFuture<Void> request;
         try {
-            request = accessProvider.setPermissionAllowed(playerId, serverId, room, allowed, revision, operationId);
+            request = accessProvider.setPermissionAllowed(playerId, serverId, room, allowed, revision, operationId, reason);
         } catch (RuntimeException exception) {
             completePermissionSync(playerId, allowed, marker, pendingRequestId, playerName,
                     requestedForceMuted, exception);
@@ -617,7 +618,7 @@ public final class VoicePlayerManager implements PluginMessageListener, Listener
         }
         if (!onlinePlayer.hasPermission("mcraftvoice.use")) {
             pendingRequests.remove(playerId);
-            syncPermissionState(playerId, false, null, playerName, false);
+            syncPermissionState(playerId, false, null, playerName, false, "permission-revoked");
             return;
         }
         requestCredentials(playerId, playerName, pendingRequestId, requestedForceMuted);
@@ -648,7 +649,7 @@ public final class VoicePlayerManager implements PluginMessageListener, Listener
                 }
                 // The scheduled delay is the retry cooldown; clear the wall-clock guard before retrying.
                 permissionRetryAfter.remove(playerId);
-                syncPermissionState(playerId, false, null, playerName, false);
+                syncPermissionState(playerId, false, null, playerName, false, "permission-sync-retry");
             }, (retryDelayMillis + 49L) / 50L + 2L);
         } catch (IllegalPluginAccessException ignored) {
             // Plugin disabled before the retry could be scheduled.
@@ -911,7 +912,7 @@ public final class VoicePlayerManager implements PluginMessageListener, Listener
     }
 
     private boolean hasPendingAccessDenial(UUID playerId, String serverId, String room) {
-        AccessMarker scope = new AccessMarker(playerId, serverId, room, 0L, new UUID(0L, 0L));
+        AccessMarker scope = new AccessMarker(playerId, serverId, room, 0L, new UUID(0L, 0L), "recovery");
         if (recoveryBlockedAccessScopes.contains(scope.key())) return true;
         return recoveryBlockedLegacyPlayers.contains(playerId.toString());
     }
@@ -1254,7 +1255,7 @@ public final class VoicePlayerManager implements PluginMessageListener, Listener
             try {
                 long revision = allocateAccessRevision(candidate.playerId(), candidate.revision());
                 marker = new AccessMarker(candidate.playerId(), candidate.serverId(), candidate.room(),
-                        revision, UUID.randomUUID());
+                        revision, UUID.randomUUID(), finalizeOnSuccess ? "startup-recovery" : "shutdown-recovery");
                 persistRemoteAccessMarkers(marker, false, false);
             } catch (RuntimeException | IOException exception) {
                 plugin.getLogger().log(Level.WARNING,
@@ -1269,7 +1270,7 @@ public final class VoicePlayerManager implements PluginMessageListener, Listener
         final java.util.concurrent.CompletableFuture<Void> request;
         try {
             request = accessProvider.setPermissionAllowed(durableMarker.playerId(), durableMarker.serverId(),
-                    durableMarker.room(), false, durableMarker.revision(), durableMarker.operationId());
+                    durableMarker.room(), false, durableMarker.revision(), durableMarker.operationId(), durableMarker.reason());
         } catch (RuntimeException exception) {
             handleRecoveredDenialResult(durableMarker, finalizeOnSuccess, exception);
             return;
@@ -1365,7 +1366,7 @@ public final class VoicePlayerManager implements PluginMessageListener, Listener
                         + " has no server/room scope; attempting a denial in the current scope while retaining "
                         + "the marker for manual review.");
                 dispatchRecoveredDenial(new AccessMarker(playerId, plugin.getServerId(), plugin.getRoomName(),
-                        0L, new UUID(0L, 0L)), true, false);
+                        0L, new UUID(0L, 0L), "legacy-recovery"), true, false);
             } catch (IllegalArgumentException exception) {
                 plugin.getLogger().warning("Ignoring an invalid UUID in legacy voice access recovery state.");
             }
@@ -1383,13 +1384,13 @@ public final class VoicePlayerManager implements PluginMessageListener, Listener
         }
         for (UUID playerId : activePlayers.keySet()) {
             AccessMarker current = new AccessMarker(playerId, plugin.getServerId(), plugin.getRoomName(),
-                    0L, new UUID(0L, 0L));
+                    0L, new UUID(0L, 0L), "shutdown-recovery");
             markers.put(current.key(), current);
         }
         for (Map.Entry<UUID, Boolean> entry : pendingPermissionStates.entrySet()) {
             if (Boolean.TRUE.equals(entry.getValue())) {
                 AccessMarker current = new AccessMarker(entry.getKey(), plugin.getServerId(), plugin.getRoomName(),
-                        0L, new UUID(0L, 0L));
+                        0L, new UUID(0L, 0L), "shutdown-recovery");
                 markers.put(current.key(), current);
             }
         }
