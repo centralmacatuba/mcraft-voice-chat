@@ -70,9 +70,7 @@ public final class HttpVoiceTokenProvider implements VoiceTokenProvider, AutoClo
     }
 
     static HttpClient createHttpClient(Duration timeout) {
-        HttpClient.Builder builder = HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NEVER);
-        if (timeout != null && !timeout.isZero() && !timeout.isNegative()) builder.connectTimeout(timeout);
-        return builder.build();
+        return HttpProviderSupport.createHttpClient(timeout);
     }
 
     @Override
