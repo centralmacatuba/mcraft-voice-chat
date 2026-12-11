@@ -28,7 +28,7 @@ class HttpVoiceAccessProviderTest {
                 URI.create("https://backend.example/access"), "secret", Duration.ofSeconds(5), client);
 
         assertThrows(CompletionException.class, () -> provider.setPermissionAllowed(
-                UUID.randomUUID(), "server", "room", false, 0L, UUID.randomUUID()).join());
+                UUID.randomUUID(), "server", "room", false, 0L, UUID.randomUUID(), "permission-revoked").join());
         assertEquals(0, client.callCount());
     }
 
@@ -42,7 +42,7 @@ class HttpVoiceAccessProviderTest {
         UUID operationId = UUID.fromString("22222222-2222-4222-8222-222222222222");
 
         assertDoesNotThrow(() -> provider.setPermissionAllowed(
-                playerId, "survival-1", "survival", false, 7L, operationId).join());
+                playerId, "survival-1", "survival", false, 7L, operationId, "player-quit").join());
 
         assertEquals(1, client.callCount());
         assertEquals("POST", client.lastRequest().method());
@@ -62,6 +62,7 @@ class HttpVoiceAccessProviderTest {
         assertFalse(body.get("allowed").getAsBoolean());
         assertEquals(7L, body.get("revision").getAsLong());
         assertEquals(operationId.toString(), body.get("operationId").getAsString());
+        assertEquals("player-quit", body.get("reason").getAsString());
     }
 
     @Test
@@ -71,7 +72,7 @@ class HttpVoiceAccessProviderTest {
             HttpVoiceAccessProvider provider = new HttpVoiceAccessProvider(
                     URI.create("https://backend.example/access"), "secret", Duration.ofSeconds(2), client);
             assertThrows(CompletionException.class, () -> provider.setPermissionAllowed(
-                    UUID.randomUUID(), "server", "room", false, 1L, UUID.randomUUID()).join());
+                    UUID.randomUUID(), "server", "room", false, 1L, UUID.randomUUID(), "permission-revoked").join());
             assertEquals(1, client.callCount());
         }
     }
@@ -95,7 +96,7 @@ class HttpVoiceAccessProviderTest {
             HttpVoiceAccessProvider provider = new HttpVoiceAccessProvider(
                     URI.create("https://backend.example/access"), "secret", Duration.ofSeconds(2), client);
             assertThrows(CompletionException.class, () -> provider.setPermissionAllowed(
-                    UUID.randomUUID(), "server", "room", true, 1L, UUID.randomUUID()).join());
+                    UUID.randomUUID(), "server", "room", true, 1L, UUID.randomUUID(), "permission-granted").join());
             assertEquals(1, client.callCount());
         }
     }
