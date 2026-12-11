@@ -154,6 +154,7 @@ tasks.test {
     useJUnitPlatform()
     // Deterministic synthetic credential for plugin lifecycle tests; never use host secrets.
     environment("MCRAFT_TEST_BEARER_TOKEN", "synthetic-test-bearer-token")
+    finalizedBy(tasks.jacocoTestReport)
 }
 
 tasks.jacocoTestReport {
