@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 76" role="img" aria-labelledby="title desc">
+  <title id="title">Central Macatuba — Mcraft Voice Chat</title>
+  <desc id="desc">Microfone central com ondas sonoras, representando comunicação por voz no Mcraft.</desc>
+  <defs><linearGradient id="voice-gradient" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#c5f36a"/><stop offset="1" stop-color="#7de4e1"/></linearGradient></defs>
+  <rect x="2" y="2" width="72" height="72" rx="20" fill="#0d1c2c" stroke="#c5f36a" stroke-opacity=".6"/>
+  <g fill="none" stroke="url(#voice-gradient)" stroke-width="2.8" stroke-linecap="round">
+    <path d="M15 27v22M21 20v36M57 20v36M63 27v22"/>
+    <path d="M27 31v14a9 9 0 0 0 18 0V31"/>
+  </g>
+  <rect x="31" y="15" width="10" height="29" rx="5" fill="#c5f36a" stroke="#07101d" stroke-width="1.5"/>
+  <path d="M25 43a11 11 0 0 0 22 0M36 54v7M29 61h14" fill="none" stroke="#7de4e1" stroke-width="2.5" stroke-linecap="round"/>
+  <text x="88" y="31" fill="#e8eef3" font-family="Arial, sans-serif" font-size="16" font-weight="700" letter-spacing=".4">CENTRAL MACATUBA</text>
+  <text x="88" y="57" fill="#c5f36a" font-family="monospace" font-size="20" font-weight="700" letter-spacing="2.1">MCRAFT VOICE CHAT</text>
+  <path d="M88 65h194" stroke="url(#voice-gradient)" stroke-width="2" stroke-linecap="round"/>
+</svg>
