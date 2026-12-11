@@ -66,9 +66,10 @@ public final class HttpVoiceAccessProvider implements VoiceAccessProvider, AutoC
 
     @Override
     public CompletableFuture<Void> setPermissionAllowed(UUID playerUuid, String serverId, String room,
-                                                        boolean allowed, long revision, UUID operationId) {
+                                                        boolean allowed, long revision, UUID operationId, String reason) {
         if (playerUuid == null || serverId == null || serverId.isBlank() || room == null || room.isBlank()
-                || revision < 1 || operationId == null) {
+                || revision < 1 || operationId == null || reason == null || reason.isBlank()
+                || reason.length() > 64 || reason.chars().anyMatch(Character::isISOControl)) {
             return CompletableFuture.failedFuture(
                     new IllegalArgumentException("Player, server, room, revision, and operation ID are required."));
         }
@@ -80,6 +81,7 @@ public final class HttpVoiceAccessProvider implements VoiceAccessProvider, AutoC
         body.addProperty("allowed", allowed);
         body.addProperty("revision", revision);
         body.addProperty("operationId", operationId.toString());
+        body.addProperty("reason", reason);
 
         HttpRequest request = HttpRequest.newBuilder(endpoint).timeout(requestTimeout)
                 .header("Authorization", "Bearer " + bearerToken)
