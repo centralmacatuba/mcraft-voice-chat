@@ -68,6 +68,23 @@ class ModerationRevisionContractTest {
     }
 
     @Test
+    void replayOfCompletedOlderOperationReconcilesToTheNewestAcceptedState() {
+        ContractStore store = new ContractStore();
+        Scope scope = new Scope("server-a", "room-a", UUID.randomUUID());
+        UUID olderOperation = UUID.randomUUID();
+        UUID newerOperation = UUID.randomUUID();
+
+        State older = store.apply(scope, 7L, olderOperation, true);
+        State newer = store.apply(scope, 8L, newerOperation, false);
+
+        State replay = store.apply(scope, older.revision(), olderOperation, older.muted());
+
+        assertEquals(newer, replay,
+                "An idempotent replay must report/reconcile the latest accepted state, not stale stored output.");
+        assertEquals(newer, store.state(scope));
+    }
+
+    @Test
     void operationIdCannotBeReusedWithDifferentPayloadOrScope() {
         ContractStore store = new ContractStore();
         UUID player = UUID.randomUUID();
@@ -96,7 +113,11 @@ class ModerationRevisionContractTest {
                 State previousState = previousOperation.state();
                 if (previousOperation.scope().equals(scope) && previousState.revision() == revision
                         && previousState.muted() == muted) {
-                    return previousState;
+                    // Idempotency does not mean replaying a stale historical result. If a newer
+                    // revision has since been accepted, reconcile/report that latest state.
+                    State latest = states.get(scope);
+                    return latest != null && latest.revision() > previousState.revision()
+                            ? latest : previousState;
                 }
                 throw new IllegalArgumentException("Idempotency key reused with a different payload.");
             }
