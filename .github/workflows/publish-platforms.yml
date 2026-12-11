@@ -284,6 +284,34 @@ jobs:
           jar tf "${jars[0]}" | grep -qx 'META-INF/LICENSE'
           sha512sum "${jars[0]}" > build/libs/release-jar.sha512
 
+      - name: Check whether this Hangar version already exists
+        id: hangar-existing
+        env:
+          HANGAR_TOKEN: ${{ secrets.HANGAR_TOKEN }}
+          HANGAR_PROJECT_SLUG: ${{ vars.HANGAR_PROJECT_SLUG }}
+          RELEASE_VERSION: ${{ needs.validate.outputs.release_tag }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="${RELEASE_VERSION#v}"
+          status="$(curl --silent --show-error --output /tmp/hangar-version.json --write-out '%{http_code}' \
+            --header "Authorization: Bearer $HANGAR_TOKEN" \
+            "https://hangar.papermc.io/api/v1/projects/$HANGAR_PROJECT_SLUG/versions/$version")"
+          case "$status" in
+            200)
+              echo "exists=true" >> "$GITHUB_OUTPUT"
+              echo "Hangar already has version $version; skipping duplicate upload."
+              ;;
+            404)
+              echo "exists=false" >> "$GITHUB_OUTPUT"
+              ;;
+            *)
+              echo "::error::Hangar version lookup failed with HTTP $status; refusing an unsafe duplicate upload."
+              cat /tmp/hangar-version.json
+              exit 1
+              ;;
+          esac
+
       - name: Revalidate tag ancestry and newest-release ordering immediately before publishing
         env:
           GH_TOKEN: ${{ github.token }}
@@ -327,35 +355,6 @@ jobs:
           else
             echo "Failed-job rerun: preserving recovery of the original release."
           fi
-
-      - name: Check whether this Hangar version already exists
-        id: hangar-existing
-        env:
-          HANGAR_TOKEN: ${{ secrets.HANGAR_TOKEN }}
-          HANGAR_PROJECT_SLUG: ${{ vars.HANGAR_PROJECT_SLUG }}
-          RELEASE_VERSION: ${{ needs.validate.outputs.release_tag }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          version="${RELEASE_VERSION#v}"
-          status="$(curl --silent --show-error --output /tmp/hangar-version.json --write-out '%{http_code}' \
-            --header "Authorization: Bearer $HANGAR_TOKEN" \
-            "https://hangar.papermc.io/api/v1/projects/$HANGAR_PROJECT_SLUG/versions/$version")"
-          case "$status" in
-            200)
-              echo "exists=true" >> "$GITHUB_OUTPUT"
-              echo "Hangar already has version $version; skipping duplicate upload."
-              ;;
-            404)
-              echo "exists=false" >> "$GITHUB_OUTPUT"
-              ;;
-            *)
-              echo "::error::Hangar version lookup failed with HTTP $status; refusing an unsafe duplicate upload."
-              cat /tmp/hangar-version.json
-              exit 1
-              ;;
-          esac
-
       - name: Publish Paper plugin to Hangar
         if: steps.hangar-existing.outputs.exists != 'true'
         uses: milkdrinkers/Hangar-Publish@4f193ca77db89ad49f293024f58ee172e01b3099 # v2
@@ -578,7 +577,7 @@ jobs:
         run: |
           set -euo pipefail
           if [[ "$VALIDATE_RESULT" != "success" || "$BUILD_RESULT" != "success" || "$HANGAR_RESULT" != "success" || "$MODRINTH_RESULT" != "success" ]]; then
-            echo "::error::Release publication incomplete (validate=$VALIDATE_RESULT, build=$BUILD_RESULT, Hangar=$HANGAR_RESULT, Modrinth=$MODRINTH_RESULT). Use Actions > this run > Re-run failed jobs; successful platform jobs are not repeated."
+            echo "::error::Release publication incomplete (validate=$VALIDATE_RESULT, build=$BUILD_RESULT, Hangar=$HANGAR_RESULT, Modrinth=$MODRINTH_RESULT). For a partial publication, use Re-run failed jobs; for a release rejected as superseded before build, use Re-run all jobs."
             exit 1
           fi
           echo "The validated release was published successfully to both Hangar and Modrinth."
