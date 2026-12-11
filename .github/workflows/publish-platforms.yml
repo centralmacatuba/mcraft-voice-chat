@@ -4,47 +4,35 @@ on:
   release:
     types:
       - published
-  workflow_dispatch:
-    inputs:
-      release_tag:
-        description: Existing stable GitHub release tag to publish (for example v1.2.3)
-        required: true
-        type: string
-      target_platform:
-        description: Publish both platforms or retry only the platform still missing the release
-        required: true
-        type: choice
-        options:
-          - both
-          - hangar
-          - modrinth
-        default: both
 
 permissions:
   contents: read
 
-# Keep stable and prerelease events in separate queues. Each tag has its own group,
-# so publishing another release cannot silently replace a pending release run.
+# Stable releases share one queue, so an older run always finishes before a newer
+# run can publish. Pending superseded runs may be replaced; only the newest stable
+# release is eligible for automatic publication. Prereleases use an isolated queue.
 concurrency:
-  group: publish-platforms-${{ github.event.release.prerelease && 'prerelease' || 'stable' }}-${{ github.event.release.tag_name || inputs.release_tag }}
+  group: publish-platforms-${{ github.event.release.prerelease && 'prerelease' || 'stable' }}
   cancel-in-progress: false
 
 jobs:
   validate:
     name: Validate release and publishing configuration
+    if: github.event.release.prerelease == false
     runs-on: ubuntu-latest
     timeout-minutes: 10
     outputs:
       release_tag: ${{ steps.release.outputs.tag }}
+      release_sha: ${{ steps.release.outputs.sha }}
       release_body: ${{ steps.release.outputs.body }}
-      target_platform: ${{ steps.release.outputs.target_platform }}
     steps:
-      - name: Check out the protected release branch
+      - name: Check out the default branch
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ github.event.repository.default_branch }}
           fetch-depth: 0
           persist-credentials: false
+
       - name: Require platform project identifiers and upload tokens
         shell: bash
         env:
@@ -64,50 +52,58 @@ jobs:
             exit 1
           fi
           echo "Publishing configuration is present."
-      - name: Validate stable release tag and protected-branch ancestry
+
+      - name: Validate stable release, canonical SemVer, and default-branch ancestry
         id: release
         env:
           GH_TOKEN: ${{ github.token }}
-          RELEASE_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.release_tag || github.event.release.tag_name }}
-          TARGET_PLATFORM: ${{ github.event_name == 'workflow_dispatch' && inputs.target_platform || 'both' }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
-          EVENT_NAME: ${{ github.event_name }}
         shell: bash
         run: |
           set -euo pipefail
-          stable_tag_re='^v[0-9]+\.[0-9]+\.[0-9]+$'
+          stable_tag_re='^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'
           if [[ ! "$RELEASE_TAG" =~ $stable_tag_re ]]; then
-            echo "::error::Release tag must use the stable vX.Y.Z format."
+            echo "::error::Release tag must use canonical stable SemVer vX.Y.Z without leading zeroes."
             exit 1
           fi
 
-          release_json="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$RELEASE_TAG")"
+          release_json="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$RELEASE_TAG")" || {
+            echo "::error::GitHub Releases API request failed while loading $RELEASE_TAG."
+            exit 1
+          }
           if [[ "$(jq -r '.draft or .prerelease' <<< "$release_json")" == "true" ]]; then
             echo "::error::Draft and prerelease releases cannot be published to stable platform channels."
             exit 1
           fi
 
-          git fetch --force origin "refs/tags/$RELEASE_TAG:refs/tags/$RELEASE_TAG"
-          if ! git merge-base --is-ancestor "$RELEASE_TAG^{commit}" "origin/$DEFAULT_BRANCH"; then
-            echo "::error::The release tag must point to a commit already reachable from the protected default branch ($DEFAULT_BRANCH)."
+          git fetch --force origin \
+            "refs/heads/$DEFAULT_BRANCH:refs/remotes/origin/$DEFAULT_BRANCH" \
+            "refs/tags/$RELEASE_TAG:refs/tags/$RELEASE_TAG"
+          release_sha="$(git rev-parse "$RELEASE_TAG^{commit}")"
+          if ! git merge-base --is-ancestor "$release_sha" "origin/$DEFAULT_BRANCH"; then
+            echo "::error::The release tag must point to a commit already reachable from the default branch ($DEFAULT_BRANCH)."
             exit 1
           fi
 
-          # Release-triggered publications only publish the newest stable release.
-          # A deliberate workflow_dispatch is the recovery path for a superseded release.
-          if [[ "$EVENT_NAME" == "release" ]]; then
-            latest_stable="$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases" --jq '.[] | select(.draft == false and .prerelease == false) | .tag_name' | grep -E "$stable_tag_re" | sort -V | tail -n 1 || true)"
-            if [[ -z "$latest_stable" || "$latest_stable" != "$RELEASE_TAG" ]]; then
-              echo "::error::Refusing automatic publication of $RELEASE_TAG; latest stable release is ${latest_stable:-none}. Use the manual recovery workflow only when intentionally publishing a superseded release."
-              exit 1
-            fi
+          # Capture API failure separately: an empty stable-release list is valid,
+          # but an API outage must never be mistaken for an outdated release.
+          release_tags="$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases" --jq '.[] | select(.draft == false and .prerelease == false) | .tag_name')" || {
+            echo "::error::GitHub Releases API request failed while determining the newest stable release."
+            exit 1
+          }
+          matching_tags="$(printf '%s\n' "$release_tags" | grep -E "$stable_tag_re" || true)"
+          latest_stable="$(printf '%s\n' "$matching_tags" | sort -V | tail -n 1)"
+          if [[ -z "$latest_stable" || "$latest_stable" != "$RELEASE_TAG" ]]; then
+            echo "::error::Refusing automatic publication of $RELEASE_TAG; latest stable release is ${latest_stable:-none}."
+            exit 1
           fi
 
           release_body="$(jq -r '.body // ""' <<< "$release_json")"
           delimiter="RELEASE_BODY_$(openssl rand -hex 12)"
           {
             echo "tag=$RELEASE_TAG"
-            echo "target_platform=$TARGET_PLATFORM"
+            echo "sha=$release_sha"
             echo "body<<$delimiter"
             printf '%s\n' "$release_body"
             echo "$delimiter"
@@ -117,31 +113,36 @@ jobs:
     name: Build and test release artifact
     needs:
       - validate
+    if: needs.validate.result == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
-      - name: Check out validated release tag
+      - name: Check out the exact validated commit
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          ref: ${{ needs.validate.outputs.release_tag }}
+          ref: ${{ needs.validate.outputs.release_sha }}
           persist-credentials: false
-      - name: Verify Gradle Wrapper JAR checksum
-        run: echo '621008afc4f5d59357fcf06ffa644dd5aade5e091bdc363742710445f73cdaf8  gradle/wrapper/gradle-wrapper.jar' | sha256sum --check
+
       - name: Set up Java
         uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: "21"
-      - name: Set up Gradle
+
+      # setup-gradle v6 performs official Gradle Wrapper checksum validation,
+      # including for older wrapper versions checked out from a release tag.
+      - name: Set up Gradle and validate the checked-out Wrapper
         uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
         with:
           cache-disabled: true
-      - name: Test release-tag patterns with valid and invalid cases
+          validate-wrappers: true
+
+      - name: Test canonical release-tag patterns
         shell: bash
         run: |
           set -euo pipefail
-          stable_tag_re='^v[0-9]+\.[0-9]+\.[0-9]+$'
-          for tag in v0.0.1 v1.2.3 v123.456.789; do
+          stable_tag_re='^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'
+          for tag in v0.0.0 v0.0.1 v1.2.3 v123.456.789; do
             [[ "$tag" =~ $stable_tag_re ]] || {
               echo "::error::Valid stable tag was rejected: $tag"
               exit 1
@@ -151,24 +152,21 @@ jobs:
               exit 1
             }
           done
-          for tag in 1.2.3 v1.2 v1.2.3-rc.1 v1.2.3-SNAPSHOT v1a2b3; do
+          for tag in 1.2.3 v1.2 v1.2.3-rc.1 v1.2.3-SNAPSHOT v1a2b3 v01.2.3 v1.02.3 v1.2.03; do
             if [[ "$tag" =~ $stable_tag_re ]] || printf '%s\n' "$tag" | grep -Eq "$stable_tag_re"; then
               echo "::error::Invalid stable tag was accepted: $tag"
               exit 1
             fi
           done
+
       - name: Test and build the exact release version
         env:
           RELEASE_TAG: ${{ needs.validate.outputs.release_tag }}
         shell: bash
         run: |
           set -euo pipefail
-          stable_tag_re='^v[0-9]+\.[0-9]+\.[0-9]+$'
-          if [[ ! "$RELEASE_TAG" =~ $stable_tag_re ]]; then
-            echo "::error::Stable release tag must use the vX.Y.Z semantic version format."
-            exit 1
-          fi
           ./gradlew --no-daemon --warning-mode all clean test build -PpluginVersion="${RELEASE_TAG#v}"
+
       - name: Verify distributable JAR
         shell: bash
         run: |
@@ -180,7 +178,8 @@ jobs:
             exit 1
           fi
           jar tf "${jars[0]}" | grep -qx 'META-INF/LICENSE'
-      - name: Upload release JAR for platform publishers
+
+      - name: Upload the tested release JAR
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: mcraft-voice-chat-release-jar
@@ -188,44 +187,69 @@ jobs:
           if-no-files-found: error
           retention-days: 3
 
-  publish:
-    name: Publish to Hangar and Modrinth
+  publish-hangar:
+    name: Publish to Hangar
     needs:
       - validate
       - build
+    if: needs.validate.result == 'success' && needs.build.result == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - name: Recheck release ordering before automatic publication
-        if: github.event_name == 'release'
+      - name: Check out the default branch for final release checks
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Revalidate the release tag, commit, and ordering
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ needs.validate.outputs.release_tag }}
+          RELEASE_SHA: ${{ needs.validate.outputs.release_sha }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         shell: bash
         run: |
           set -euo pipefail
-          stable_tag_re='^v[0-9]+\.[0-9]+\.[0-9]+$'
-          latest_stable="$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases" --jq '.[] | select(.draft == false and .prerelease == false) | .tag_name' | grep -E "$stable_tag_re" | sort -V | tail -n 1 || true)"
-          if [[ "$latest_stable" != "$RELEASE_TAG" ]]; then
-            echo "::error::A newer stable release appeared during the build; refusing to publish stale tag $RELEASE_TAG."
+          stable_tag_re='^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'
+          git fetch --force origin \
+            "refs/heads/$DEFAULT_BRANCH:refs/remotes/origin/$DEFAULT_BRANCH" \
+            "refs/tags/$RELEASE_TAG:refs/tags/$RELEASE_TAG"
+          current_tag_sha="$(git rev-parse "$RELEASE_TAG^{commit}")"
+          [[ "$current_tag_sha" == "$RELEASE_SHA" ]] || {
+            echo "::error::The release tag moved after validation; refusing to publish."
             exit 1
-          fi
-      - name: Download tested plugin JAR
+          }
+          git merge-base --is-ancestor "$RELEASE_SHA" "origin/$DEFAULT_BRANCH" || {
+            echo "::error::The validated release commit is no longer reachable from the default branch."
+            exit 1
+          }
+          release_tags="$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases" --jq '.[] | select(.draft == false and .prerelease == false) | .tag_name')" || {
+            echo "::error::GitHub Releases API request failed during the final ordering check."
+            exit 1
+          }
+          matching_tags="$(printf '%s\n' "$release_tags" | grep -E "$stable_tag_re" || true)"
+          latest_stable="$(printf '%s\n' "$matching_tags" | sort -V | tail -n 1)"
+          [[ "$latest_stable" == "$RELEASE_TAG" ]] || {
+            echo "::error::A newer stable release exists; refusing to publish stale tag $RELEASE_TAG."
+            exit 1
+          }
+
+      - name: Download the tested plugin JAR
         uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
           name: mcraft-voice-chat-release-jar
           path: build/libs
+
       - name: Derive normalized release version
         id: version
         env:
           RELEASE_TAG: ${{ needs.validate.outputs.release_tag }}
         shell: bash
-        run: |
-          set -euo pipefail
-          echo "value=${RELEASE_TAG#v}" >> "$GITHUB_OUTPUT"
+        run: echo "value=${RELEASE_TAG#v}" >> "$GITHUB_OUTPUT"
+
       - name: Publish Paper plugin to Hangar
-        id: hangar
-        if: needs.validate.outputs.target_platform == 'both' || needs.validate.outputs.target_platform == 'hangar'
         uses: milkdrinkers/Hangar-Publish@4f193ca77db89ad49f293024f58ee172e01b3099 # v2
         with:
           api_token: ${{ secrets.HANGAR_TOKEN }}
@@ -244,9 +268,70 @@ jobs:
             {
               "PAPER": [">=1.21.11"]
             }
+
+  publish-modrinth:
+    name: Publish to Modrinth
+    needs:
+      - validate
+      - build
+    if: needs.validate.result == 'success' && needs.build.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out the default branch for final release checks
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Revalidate the release tag, commit, and ordering
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ needs.validate.outputs.release_tag }}
+          RELEASE_SHA: ${{ needs.validate.outputs.release_sha }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          stable_tag_re='^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'
+          git fetch --force origin \
+            "refs/heads/$DEFAULT_BRANCH:refs/remotes/origin/$DEFAULT_BRANCH" \
+            "refs/tags/$RELEASE_TAG:refs/tags/$RELEASE_TAG"
+          current_tag_sha="$(git rev-parse "$RELEASE_TAG^{commit}")"
+          [[ "$current_tag_sha" == "$RELEASE_SHA" ]] || {
+            echo "::error::The release tag moved after validation; refusing to publish."
+            exit 1
+          }
+          git merge-base --is-ancestor "$RELEASE_SHA" "origin/$DEFAULT_BRANCH" || {
+            echo "::error::The validated release commit is no longer reachable from the default branch."
+            exit 1
+          }
+          release_tags="$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases" --jq '.[] | select(.draft == false and .prerelease == false) | .tag_name')" || {
+            echo "::error::GitHub Releases API request failed during the final ordering check."
+            exit 1
+          }
+          matching_tags="$(printf '%s\n' "$release_tags" | grep -E "$stable_tag_re" || true)"
+          latest_stable="$(printf '%s\n' "$matching_tags" | sort -V | tail -n 1)"
+          [[ "$latest_stable" == "$RELEASE_TAG" ]] || {
+            echo "::error::A newer stable release exists; refusing to publish stale tag $RELEASE_TAG."
+            exit 1
+          }
+
+      - name: Download the tested plugin JAR
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: mcraft-voice-chat-release-jar
+          path: build/libs
+
+      - name: Derive normalized release version
+        id: version
+        env:
+          RELEASE_TAG: ${{ needs.validate.outputs.release_tag }}
+        shell: bash
+        run: echo "value=${RELEASE_TAG#v}" >> "$GITHUB_OUTPUT"
+
       - name: Publish Paper plugin to Modrinth
-        id: modrinth
-        if: needs.validate.outputs.target_platform == 'both' || needs.validate.outputs.target_platform == 'modrinth'
         uses: Kira-NT/mc-publish@c23376546a97f5ba7984e94445da359459b14419 # v3
         with:
           modrinth-id: ${{ vars.MODRINTH_PROJECT_ID }}
@@ -268,7 +353,28 @@ jobs:
           retry-attempts: 3
           retry-delay: 15000
           fail-mode: fail
-      - name: Report partial publication for reconciliation
-        if: failure() && steps.hangar.outcome == 'success' && steps.modrinth.outcome != 'success'
+
+  report:
+    name: Report platform publication results
+    needs:
+      - validate
+      - build
+      - publish-hangar
+      - publish-modrinth
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require both platform publications to succeed
+        env:
+          VALIDATE_RESULT: ${{ needs.validate.result }}
+          BUILD_RESULT: ${{ needs.build.result }}
+          HANGAR_RESULT: ${{ needs.publish-hangar.result }}
+          MODRINTH_RESULT: ${{ needs.publish-modrinth.result }}
+        shell: bash
         run: |
-          echo "::error::Hangar accepted this release but Modrinth did not. Re-run this workflow through Actions > Publish to Hangar and Modrinth, select the same release tag, and choose Modrinth only. Do not delete the accepted Hangar version."
+          set -euo pipefail
+          if [[ "$VALIDATE_RESULT" != "success" || "$BUILD_RESULT" != "success" || "$HANGAR_RESULT" != "success" || "$MODRINTH_RESULT" != "success" ]]; then
+            echo "::error::Release publication incomplete (validate=$VALIDATE_RESULT, build=$BUILD_RESULT, Hangar=$HANGAR_RESULT, Modrinth=$MODRINTH_RESULT). Use Actions > this run > Re-run failed jobs; successful platform jobs are not repeated."
+            exit 1
+          fi
+          echo "The validated release was published successfully to both Hangar and Modrinth."
