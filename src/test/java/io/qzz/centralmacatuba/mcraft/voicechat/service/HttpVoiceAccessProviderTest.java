@@ -78,13 +78,41 @@ class HttpVoiceAccessProviderTest {
     }
 
     @Test
+    void classifiesPermanentAndTransientHttpFailuresForRetryPolicy() {
+        for (int status : new int[]{400, 401, 403, 404, 409}) {
+            StubHttpClient client = new StubHttpClient(status, null);
+            HttpVoiceAccessProvider provider = new HttpVoiceAccessProvider(
+                    URI.create("https://backend.example/access"), "secret", Duration.ofSeconds(2), client);
+            CompletionException error = assertThrows(CompletionException.class,
+                    () -> provider.setPermissionAllowed(UUID.randomUUID(), "server", "room",
+                            false, 1L, UUID.randomUUID(), "permission-revoked").join());
+            assertFalse(VoiceBackendHttpException.isRetryable(error), "HTTP " + status + " must not be retried.");
+        }
+        for (int status : new int[]{408, 425, 429, 500, 503}) {
+            StubHttpClient client = new StubHttpClient(status, null);
+            HttpVoiceAccessProvider provider = new HttpVoiceAccessProvider(
+                    URI.create("https://backend.example/access"), "secret", Duration.ofSeconds(2), client);
+            CompletionException error = assertThrows(CompletionException.class,
+                    () -> provider.setPermissionAllowed(UUID.randomUUID(), "server", "room",
+                            false, 1L, UUID.randomUUID(), "permission-revoked").join());
+            assertTrue(VoiceBackendHttpException.isRetryable(error), "HTTP " + status + " must be retried.");
+        }
+    }
+
+    @Test
+    void sharedHttpClientDisablesRedirects() {
+        assertEquals(java.net.http.HttpClient.Redirect.NEVER,
+                HttpProviderSupport.createHttpClient(Duration.ofSeconds(2)).followRedirects());
+    }
+
+    @Test
     void cancelsUnusedResponseBodyAndCompletesFromHeaders() {
         StubHttpClient client = new StubHttpClient(503, null, true);
         HttpVoiceAccessProvider provider = new HttpVoiceAccessProvider(
                 URI.create("https://backend.example/access"), "secret", Duration.ofSeconds(2), client);
 
         assertThrows(CompletionException.class, () -> provider.setPermissionAllowed(
-                UUID.randomUUID(), "server", "room", false, 1L, UUID.randomUUID()).join());
+                UUID.randomUUID(), "server", "room", false, 1L, UUID.randomUUID(), "permission-revoked").join());
         assertTrue(client.bodyCancelled(), "The unused body must be cancelled as soon as headers arrive.");
     }
 
