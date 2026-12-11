@@ -47,10 +47,10 @@ public final class HttpVoiceAccessProvider implements VoiceAccessProvider, AutoC
     public CompletableFuture<Void> setPermissionAllowed(UUID playerUuid, String serverId, String room,
                                                         boolean allowed, long revision, UUID operationId, String reason) {
         if (playerUuid == null || serverId == null || serverId.isBlank() || room == null || room.isBlank()
-                || revision < 1 || operationId == null || reason == null || reason.isBlank()
-                || reason.length() > 64 || reason.chars().anyMatch(Character::isISOControl)) {
+                || revision < 1 || operationId == null || reason == null
+                || !reason.matches("[a-z0-9-]{1,64}")) {
             return CompletableFuture.failedFuture(
-                    new IllegalArgumentException("Player, server, room, revision, and operation ID are required."));
+                    new IllegalArgumentException("Player, server, room, revision, operation ID, and audit reason are required."));
         }
         JsonObject body = new JsonObject();
         body.addProperty("playerUuid", playerUuid.toString());
