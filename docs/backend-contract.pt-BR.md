@@ -10,7 +10,7 @@ Este documento define o contrato servidor-a-servidor normativo e independente de
 - Nunca retorne o segredo da API LiveKit.
 - Não confie em clientes públicos para escolher identidades, salas ou IDs de servidor arbitrários.
 - Aplique limites de requisições e registre alterações administrativas de moderação.
-- Nunca registre cabeçalhos Authorization, JWTs ou corpos completos de resposta.
+- Nunca registre cabeçalhos Authorization, JWTs ou corpos completos de resposta. Registre auditoria das negações de acesso com a identidade autenticada do servidor Paper, UUID do jogador, sala, revisão, ID da operação e campo `reason` validado; o motivo enviado pelo cliente não substitui a identidade autenticada do servidor.
 - Não redirecione requisições para outro host.
 - Exija URLs LiveKit com WSS. WS inseguro fica desabilitado por padrão e só pode ser habilitado para testes locais em loopback com `voice-chat.token-provider.allow-insecure-loopback: true`.
 
@@ -81,12 +81,13 @@ Corpo:
   "room": "minecraft-survival",
   "source": "paper-permission",
   "allowed": false,
+  "reason": "permission-revoked",
   "revision": 7,
   "operationId": "22222222-2222-4222-8222-222222222222"
 }
 ```
 
-O plugin também envia `Idempotency-Key: <operationId>`. A origem `paper-permission` representa a elegibilidade atual do jogador para usar o voice chat: o jogador está online neste servidor Paper e possui `mcraftvoice.use`. O plugin envia `allowed=false` tanto quando essa permissão é revogada quanto quando o jogador sai do servidor, e envia `allowed=true` antes de provisionar um token quando um jogador autorizado ativa o voice chat. O backend deve mantê-la separada das políticas de moderação, conta e administração: `allowed=true` limpa apenas a negação dessa origem e nunca pode sobrescrever outra negação ativa.
+O plugin também envia `Idempotency-Key: <operationId>`. O campo `reason` é um valor de auditoria limitado enviado pelo plugin Paper (por exemplo `permission-granted`, `permission-revoked`, `permission-missing`, `player-quit`, `startup-recovery`, `shutdown-recovery` ou `legacy-recovery`). O backend deve validar e persistir esse motivo junto da operação, da identidade autenticada do servidor Paper, do UUID do jogador, da sala e da revisão; não deve confiar no `serverId` do payload como identidade autenticada. A origem `paper-permission` representa a elegibilidade atual do jogador para usar o voice chat: o jogador está online neste servidor Paper e possui `mcraftvoice.use`. O plugin envia `allowed=false` tanto quando essa permissão é revogada quanto quando o jogador sai do servidor, e envia `allowed=true` antes de provisionar um token quando um jogador autorizado ativa o voice chat. O backend deve mantê-la separada das políticas de moderação, conta e administração: `allowed=true` limpa apenas a negação dessa origem e nunca pode sobrescrever outra negação ativa.
 
 O backend deve autenticar o servidor Paper e aplicar uma verificação atômica de revisão monotônica no escopo de `(serverIdAutenticado, sala, playerUuid, origem)`. Consulte o ID da operação existente antes de rejeitar uma revisão obsoleta. Se a operação já estiver concluída e ainda representar o estado efetivo mais recente, retorne o resultado armazenado. Se ela foi registrada, mas a reconciliação ainda estiver pendente, retome/tente novamente essa reconciliação sem criar outra mutação lógica e retorne 2xx somente após confirmar o estado efetivo mais recente. A reutilização com payload diferente deve ser rejeitada. Persista duravelmente o estado dessa origem e a revisão aceita antes de retornar sucesso. Uma revisão obsoleta não pode sobrescrever um estado de permissão mais novo.
 
