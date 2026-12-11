@@ -24,6 +24,7 @@ jobs:
     outputs:
       release_tag: ${{ steps.release.outputs.tag }}
       release_sha: ${{ steps.release.outputs.sha }}
+      release_version: ${{ steps.release.outputs.version }}
       release_body: ${{ steps.release.outputs.body }}
     steps:
       - name: Check out the default branch
@@ -121,6 +122,7 @@ jobs:
           {
             echo "tag=$RELEASE_TAG"
             echo "sha=$release_sha"
+            echo "version=${RELEASE_TAG#v}"
             echo "body<<$delimiter"
             printf '%s\n' "$release_body"
             echo "$delimiter"
@@ -359,7 +361,7 @@ jobs:
         with:
           api_token: ${{ secrets.HANGAR_TOKEN }}
           slug: ${{ vars.HANGAR_PROJECT_SLUG }}
-          version: ${{ needs.validate.outputs.release_tag && needs.validate.outputs.release_tag != '' && format('{0}', needs.validate.outputs.release_tag) }}
+          version: ${{ needs.validate.outputs.release_version }}
           channel: Release
           description: ${{ needs.validate.outputs.release_body }}
           files: |
@@ -539,8 +541,8 @@ jobs:
           modrinth-token: ${{ secrets.MODRINTH_TOKEN }}
           files: |
             build/libs/McraftVoiceChat-*.jar
-          name: Mcraft Voice Chat ${{ needs.validate.outputs.release_tag }}
-          version: ${{ needs.validate.outputs.release_tag && needs.validate.outputs.release_tag != '' && format('{0}', needs.validate.outputs.release_tag) }}
+          name: Mcraft Voice Chat ${{ needs.validate.outputs.release_version }}
+          version: ${{ needs.validate.outputs.release_version }}
           version-type: release
           changelog: ${{ needs.validate.outputs.release_body }}
           loaders: |
