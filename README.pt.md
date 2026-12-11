@@ -114,7 +114,7 @@ Se o endpoint de moderação não estiver configurado, os comandos de moderaçã
 
 A moderação offline resolve jogadores pelo cache de identidades offline do Paper. O jogador precisa ter entrado no servidor ao menos uma vez; nomes desconhecidos não são resolvidos por consultas de rede bloqueantes.
 
-Permissões: `mcraftvoice.use` (padrão: todos) e `mcraftvoice.moderate` (padrão: operadores).
+Permissões: `mcraftvoice.use` (padrão: todos), `mcraftvoice.moderate` (padrão: operadores) e `mcraftvoice.status` (padrão: operadores; controla o acesso à contagem de sessões e ao estado de configuração dos backends).
 
 A revogação de `mcraftvoice.use` faz o plugin invalidar o estado local de sessão ativa/pendente na próxima verificação de permissão e, quando o endpoint de controle de acesso está configurado, enviar uma negação remota versionada de admissão quando a permissão é perdida ou o jogador sai do servidor. O protocolo atual de mensagens não possui uma ação `disable` do servidor para o cliente. A desconexão remota e o bloqueio de renovação/reconexão dependem, portanto, de o backend implementar o contrato documentado; sem esse endpoint, somente a limpeza local é garantida.
 
