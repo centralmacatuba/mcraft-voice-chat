@@ -361,7 +361,7 @@ jobs:
       - build
       - publish-hangar
       - publish-modrinth
-    if: always()
+    if: always() && github.event.release.prerelease == false
     runs-on: ubuntu-latest
     steps:
       - name: Require both platform publications to succeed
