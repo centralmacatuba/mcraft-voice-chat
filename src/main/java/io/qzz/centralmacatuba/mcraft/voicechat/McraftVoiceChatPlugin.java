@@ -164,9 +164,23 @@ public class McraftVoiceChatPlugin extends JavaPlugin {
     @Override
     public void onDisable() {
         if (playerManager != null) playerManager.shutdown();
+        closeHttpProvider(tokenProvider, "token");
+        closeHttpProvider(accessProvider, "access-control");
+        closeHttpProvider(moderationProvider, "moderation");
         HttpVoiceTokenProvider.shutdownPendingRequests();
         getServer().getMessenger().unregisterIncomingPluginChannel(this);
         getServer().getMessenger().unregisterOutgoingPluginChannel(this);
+    }
+
+    private void closeHttpProvider(Object provider, String name) {
+        if (provider instanceof AutoCloseable closeable) {
+            try {
+                closeable.close();
+            } catch (Exception exception) {
+                getLogger().log(java.util.logging.Level.WARNING,
+                        "Could not close the voice " + name + " HTTP client.", exception);
+            }
+        }
     }
 
     private String configuredString(String path, String fallback) {

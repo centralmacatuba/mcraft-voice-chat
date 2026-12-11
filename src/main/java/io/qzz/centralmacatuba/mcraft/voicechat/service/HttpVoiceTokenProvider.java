@@ -18,7 +18,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 
 /** Calls a trusted server-side service that signs short-lived LiveKit participant tokens. */
-public final class HttpVoiceTokenProvider implements VoiceTokenProvider {
+public final class HttpVoiceTokenProvider implements VoiceTokenProvider, AutoCloseable {
     private static final int MAX_RESPONSE_BYTES = 64 * 1024;
     private static final long NBF_CLOCK_SKEW_SECONDS = 60L;
     private final URI endpoint;
@@ -56,6 +56,12 @@ public final class HttpVoiceTokenProvider implements VoiceTokenProvider {
         this.maxTokenLifetime = maxTokenLifetime;
         this.allowInsecureLoopback = allowInsecureLoopback;
         this.client = Objects.requireNonNull(client, "client");
+    }
+
+    @Override
+    public void close() {
+        client.shutdownNow();
+        BoundedHttpBodySubscriber.shutdownAll();
     }
 
     /** Releases outstanding token response subscriptions and the shared deadline worker. */
@@ -175,6 +181,7 @@ public final class HttpVoiceTokenProvider implements VoiceTokenProvider {
             throw new IllegalStateException("LiveKit token is missing video grants.");
         }
         JsonObject video = claims.getAsJsonObject("video");
+        rejectPrivilegedGrants(video);
         if (!expectedRoom.equals(requiredString(video, "room"))) {
             throw new IllegalStateException("LiveKit token is restricted to an unexpected room.");
         }
@@ -198,6 +205,21 @@ public final class HttpVoiceTokenProvider implements VoiceTokenProvider {
         if (expiresAt <= now || expiresAt <= notBefore
                 || expiresAt - notBefore > maxLifetime.toSeconds()) {
             throw new IllegalStateException("LiveKit token is expired or exceeds the configured lifetime.");
+        }
+    }
+
+    private static void rejectPrivilegedGrants(JsonObject video) {
+        // The client only needs room join, audio publish (subject to mute policy), and subscribe.
+        // Do not pass administrative, recording, data-publishing, or metadata privileges through.
+        for (String grant : java.util.List.of(
+                "roomAdmin", "roomCreate", "roomList", "roomRecord", "ingressAdmin",
+                "canPublishData", "canUpdateOwnMetadata", "canSubscribeMetrics",
+                "hidden", "recorder", "agent")) {
+            if (video.has(grant) && (!video.get(grant).isJsonPrimitive()
+                    || !video.get(grant).getAsJsonPrimitive().isBoolean()
+                    || video.get(grant).getAsBoolean())) {
+                throw new IllegalStateException("LiveKit token contains an unsupported privileged grant: " + grant);
+            }
         }
     }
 

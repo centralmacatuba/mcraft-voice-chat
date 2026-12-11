@@ -39,6 +39,18 @@ class HttpVoiceTokenProviderTest {
     }
 
     @Test
+    void rejectsTokenWithRoomAdminGrant() {
+        assertThrows(IllegalStateException.class, () -> HttpVoiceTokenProvider.validateTokenClaims(
+                tokenWithPrivilegedGrant("roomAdmin"), PLAYER_ID, ROOM, Duration.ofMinutes(15)));
+    }
+
+    @Test
+    void rejectsTokenWithDataPublishingGrant() {
+        assertThrows(IllegalStateException.class, () -> HttpVoiceTokenProvider.validateTokenClaims(
+                tokenWithPrivilegedGrant("canPublishData"), PLAYER_ID, ROOM, Duration.ofMinutes(15)));
+    }
+
+    @Test
     void rejectsTokenForAnotherPlayer() {
         assertThrows(IllegalStateException.class, () -> HttpVoiceTokenProvider.validateTokenClaims(
                 token(UUID.randomUUID().toString(), ROOM, Instant.now().plusSeconds(300).getEpochSecond(),
@@ -161,6 +173,23 @@ class HttpVoiceTokenProviderTest {
                 tokenWithAlgorithm("none", PLAYER_ID.toString(), ROOM,
                         Instant.now().plusSeconds(300).getEpochSecond(), true, true, true),
                 PLAYER_ID, ROOM, Duration.ofMinutes(15)));
+    }
+
+    private static String tokenWithPrivilegedGrant(String grant) {
+        JsonObject header = new JsonObject();
+        header.addProperty("alg", "HS256");
+        JsonObject video = new JsonObject();
+        video.addProperty("room", ROOM);
+        video.addProperty("roomJoin", true);
+        video.addProperty("canPublish", true);
+        video.addProperty("canSubscribe", true);
+        video.addProperty(grant, true);
+        JsonObject claims = new JsonObject();
+        claims.addProperty("sub", PLAYER_ID.toString());
+        claims.addProperty("exp", Instant.now().plusSeconds(300).getEpochSecond());
+        claims.addProperty("nbf", Instant.now().minusSeconds(1).getEpochSecond());
+        claims.add("video", video);
+        return encodeJwt(header, claims);
     }
 
     private static String token(String identity, String room, long expiresAt,

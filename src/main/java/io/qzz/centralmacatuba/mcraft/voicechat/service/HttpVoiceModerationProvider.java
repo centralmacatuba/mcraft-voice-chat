@@ -12,7 +12,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 
 /** Sends authoritative participant mute changes to the trusted voice backend. */
-public final class HttpVoiceModerationProvider implements VoiceModerationProvider {
+public final class HttpVoiceModerationProvider implements VoiceModerationProvider, AutoCloseable {
     private final URI endpoint;
     private final String bearerToken;
     private final HttpClient client;
@@ -40,6 +40,11 @@ public final class HttpVoiceModerationProvider implements VoiceModerationProvide
     private static boolean isValidIdentifier(String value) {
         return value != null && !value.isBlank() && value.length() <= 128
                 && value.chars().noneMatch(Character::isISOControl);
+    }
+
+    @Override
+    public void close() {
+        client.shutdownNow();
     }
 
     private static HttpResponse.BodyHandler<Void> cancelUnusedResponseBody() {

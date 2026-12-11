@@ -13,7 +13,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 
 /** Sends Paper permission-source changes to the trusted backend admission-control endpoint. */
-public final class HttpVoiceAccessProvider implements VoiceAccessProvider {
+public final class HttpVoiceAccessProvider implements VoiceAccessProvider, AutoCloseable {
     private final URI endpoint;
     private final String bearerToken;
     private final HttpClient client;
@@ -36,6 +36,11 @@ public final class HttpVoiceAccessProvider implements VoiceAccessProvider {
         this.bearerToken = validatedBearerToken;
         this.requestTimeout = requestTimeout;
         this.client = Objects.requireNonNull(client, "client");
+    }
+
+    @Override
+    public void close() {
+        client.shutdownNow();
     }
 
     private static HttpResponse.BodyHandler<Void> cancelUnusedResponseBody() {

@@ -38,6 +38,11 @@ public final class VoiceChatCommand implements CommandExecutor, TabCompleter {
     @Override
     public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
         if (args.length == 1 && args[0].equalsIgnoreCase("status")) {
+            if (!sender.hasPermission("mcraftvoice.status")) {
+                sender.sendMessage(Component.text("Você não tem permissão para consultar o status do voice chat.",
+                        NamedTextColor.RED));
+                return true;
+            }
             Component state = !plugin.isVoiceChatEnabled()
                     ? Component.text("desativado", NamedTextColor.RED)
                     : plugin.isVoiceChatConfigured()

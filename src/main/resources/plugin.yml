@@ -13,6 +13,9 @@ commands:
     aliases: [mwcvoice]
 
 permissions:
+  mcraftvoice.status:
+    description: Allows viewing voice chat service and active-session status.
+    default: op
   mcraftvoice.use:
     description: Allows a player to join the voice chat.
     default: true
