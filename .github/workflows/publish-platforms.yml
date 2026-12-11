@@ -205,6 +205,7 @@ jobs:
           path: build/libs/*.jar
           if-no-files-found: error
           retention-days: 90
+          overwrite: true
 
   publish-hangar:
     name: Publish to Hangar
