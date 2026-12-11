@@ -294,22 +294,31 @@ jobs:
         run: |
           set -euo pipefail
           version="${RELEASE_VERSION#v}"
-          status="$(curl --silent --show-error --output /tmp/hangar-version.json --write-out '%{http_code}' \
-            "https://hangar.papermc.io/api/v1/projects/$HANGAR_PROJECT_SLUG/versions/$version")"
-          case "$status" in
-            200)
-              echo "exists=true" >> "$GITHUB_OUTPUT"
-              echo "Hangar already has version $version; skipping duplicate upload."
-              ;;
-            404)
-              echo "exists=false" >> "$GITHUB_OUTPUT"
-              ;;
-            *)
-              echo "::error::Hangar version lookup failed with HTTP $status; refusing an unsafe duplicate upload."
-              cat /tmp/hangar-version.json
+          offset=0
+          found=false
+          while true; do
+            status="$(curl --silent --show-error --output /tmp/hangar-versions.json --write-out '%{http_code}' \
+              "https://hangar.papermc.io/api/v1/projects/$HANGAR_PROJECT_SLUG/versions?limit=25&offset=$offset")"
+            [[ "$status" == "200" ]] || {
+              echo "::error::Hangar versions lookup failed with HTTP $status; refusing an unsafe duplicate upload."
+              cat /tmp/hangar-versions.json
               exit 1
-              ;;
-          esac
+            }
+            page_count="$(jq '.result | length' /tmp/hangar-versions.json)"
+            if jq -e --arg version "$version" '.result[]? | select(.name == $version or .version == $version)' /tmp/hangar-versions.json >/dev/null; then
+              found=true
+              break
+            fi
+            (( page_count < 25 )) && break
+            offset=$((offset + page_count))
+          done
+
+          if [[ "$found" == "true" ]]; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+            echo "Hangar already has version $version; skipping duplicate upload."
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Revalidate tag ancestry and newest-release ordering immediately before publishing
         env:
