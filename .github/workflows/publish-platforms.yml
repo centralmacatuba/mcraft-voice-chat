@@ -295,7 +295,6 @@ jobs:
           set -euo pipefail
           version="${RELEASE_VERSION#v}"
           status="$(curl --silent --show-error --output /tmp/hangar-version.json --write-out '%{http_code}' \
-            --header "Authorization: Bearer $HANGAR_TOKEN" \
             "https://hangar.papermc.io/api/v1/projects/$HANGAR_PROJECT_SLUG/versions/$version")"
           case "$status" in
             200)
