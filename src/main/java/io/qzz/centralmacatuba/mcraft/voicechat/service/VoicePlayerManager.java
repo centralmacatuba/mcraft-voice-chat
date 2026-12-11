@@ -679,37 +679,40 @@ public final class VoicePlayerManager implements PluginMessageListener, Listener
             if (mutedIds.contains(identity)) boundedMuted.add(identity);
         }
 
-        while (true) {
+        boolean retry;
+        do {
+            retry = false;
             JsonObject boundedPayload = new JsonObject();
             boundedPayload.add("players", boundedNearby);
             boundedPayload.add("forceMuted", boundedMuted);
             String boundedSerialized = boundedPayload.toString();
-            if (boundedSerialized.equals(lastNearbyPayloads.get(player.getUniqueId()))) break;
-            final byte[] encoded;
-            try {
-                encoded = VoiceMessageCodec.encode("nearby", boundedPayload);
-            } catch (IOException tooLarge) {
-                if (boundedNearby.isEmpty()) {
-                    plugin.getLogger().warning("Could not encode an empty voice proximity update within the protocol limit.");
-                    return;
-                }
-                String removedIdentity = boundedNearby.get(boundedNearby.size() - 1)
-                        .getAsJsonObject().get("identity").getAsString();
-                boundedNearby.remove(boundedNearby.size() - 1);
-                for (int i = boundedMuted.size() - 1; i >= 0; i--) {
-                    if (removedIdentity.equals(boundedMuted.get(i).getAsString())) {
-                        boundedMuted.remove(i);
-                        break;
+            if (!boundedSerialized.equals(lastNearbyPayloads.get(player.getUniqueId()))) {
+                byte[] encoded = null;
+                try {
+                    encoded = VoiceMessageCodec.encode("nearby", boundedPayload);
+                } catch (IOException tooLarge) {
+                    if (boundedNearby.isEmpty()) {
+                        plugin.getLogger().warning(
+                                "Could not encode an empty voice proximity update within the protocol limit.");
+                    } else {
+                        String removedIdentity = boundedNearby.get(boundedNearby.size() - 1)
+                                .getAsJsonObject().get("identity").getAsString();
+                        boundedNearby.remove(boundedNearby.size() - 1);
+                        for (int i = boundedMuted.size() - 1; i >= 0; i--) {
+                            if (removedIdentity.equals(boundedMuted.get(i).getAsString())) {
+                                boundedMuted.remove(i);
+                                break;
+                            }
+                        }
+                        retry = true;
                     }
                 }
-                continue;
+                if (encoded != null && sendEncoded(player, encoded)) {
+                    // Cache only after encoding and delivery succeed; failed sends remain retryable.
+                    lastNearbyPayloads.put(player.getUniqueId(), boundedSerialized);
+                }
             }
-            if (sendEncoded(player, encoded)) {
-                // Cache only after encoding and delivery succeed; failed sends remain retryable.
-                lastNearbyPayloads.put(player.getUniqueId(), boundedSerialized);
-            }
-            break;
-        }
+        } while (retry);
     }
 
     public Collection<Player> getActivePlayers() {
