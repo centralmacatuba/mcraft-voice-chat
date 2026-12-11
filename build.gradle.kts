@@ -156,6 +156,14 @@ tasks.test {
     environment("MCRAFT_TEST_BEARER_TOKEN", "synthetic-test-bearer-token")
 }
 
+tasks.jacocoTestReport {
+    dependsOn(tasks.test)
+    reports {
+        xml.required.set(true)
+        html.required.set(true)
+    }
+}
+
 tasks.register("verifyGuavaResolution") {
     group = "verification"
     description = "Ensures Paper compile and test classpaths resolve only the patched Guava version."
