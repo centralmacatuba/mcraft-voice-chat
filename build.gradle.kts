@@ -13,7 +13,13 @@ buildscript {
 
 plugins {
     java
+    jacoco
 }
+
+jacoco {
+    toolVersion = "0.8.13"
+}
+
 
 // Dependency-Check is deliberately opt-in: regular builds retain their existing
 // dependency-verification graph; the security workflow enables the scanner explicitly.
@@ -209,7 +215,7 @@ tasks.register("verifySecurityDependencyResolution") {
 }
 
 tasks.check {
-    dependsOn("verifyGuavaResolution", "verifySecurityDependencyResolution")
+    dependsOn("verifyGuavaResolution", "verifySecurityDependencyResolution", "jacocoTestReport")
 }
 
 tasks.processResources {
