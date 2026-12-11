@@ -2,6 +2,12 @@ name: Dependency Verification Bootstrap
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - feat/coveralls-coverage
+    paths:
+      - build.gradle.kts
+      - .github/workflows/dependency-verification-bootstrap.yml
 
 permissions:
   contents: read
@@ -36,7 +42,10 @@ jobs:
       - name: Generate checksum candidates for the audit toolchain
         id: generate
         continue-on-error: true
-        run: ./gradlew --no-daemon --stacktrace --write-verification-metadata sha256 -PdependencyAudit -PdependencyGraphAudit resolveAuditConfigurations resolveDependencyGraphPlugin help
+        run: |
+          ./gradlew --no-daemon --stacktrace --write-verification-metadata sha256 -PdependencyAudit -PdependencyGraphAudit resolveAuditConfigurations resolveDependencyGraphPlugin help
+          ./gradlew --no-daemon --stacktrace --write-verification-metadata sha256 -PdependencyAudit -PdependencyGraphAudit dependencies --configuration jacocoAgent
+          ./gradlew --no-daemon --stacktrace --write-verification-metadata sha256 -PdependencyAudit -PdependencyGraphAudit dependencies --configuration jacocoAnt
 
       # Compare the exact artifact bytes served by Maven Central and Google's
       # separately hosted Maven Central mirror. This cross-source check validates
