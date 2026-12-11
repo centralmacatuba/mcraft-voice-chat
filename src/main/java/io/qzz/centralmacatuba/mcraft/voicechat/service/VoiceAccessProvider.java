@@ -9,5 +9,5 @@ import java.util.concurrent.CompletableFuture;
  */
 public interface VoiceAccessProvider {
     CompletableFuture<Void> setPermissionAllowed(UUID playerUuid, String serverId, String room,
-                                                 boolean allowed, long revision, UUID operationId);
+                                                 boolean allowed, long revision, UUID operationId, String reason);
 }
