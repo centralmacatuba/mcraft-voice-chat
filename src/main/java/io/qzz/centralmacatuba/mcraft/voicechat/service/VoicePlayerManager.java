@@ -572,9 +572,15 @@ public final class VoicePlayerManager implements PluginMessageListener, Listener
         pendingPermissionStates.remove(playerId);
         if (error != null) {
             // A failed grant is also an unknown remote outcome: the backend may have accepted it
-            // before the connection failed. Reconcile with a fresh denial before allowing another token.
-            permissionRetryAfter.put(playerId, System.currentTimeMillis() + FAILURE_COOLDOWN_MILLIS);
-            schedulePermissionRetry(playerId, playerName);
+            // before the connection failed. Keep this scope blocked until denial recovery completes.
+            recoveryBlockedAccessScopes.add(marker.key());
+            if (VoiceBackendHttpException.isRetryable(error)) {
+                permissionRetryAfter.put(playerId, System.currentTimeMillis() + FAILURE_COOLDOWN_MILLIS);
+                schedulePermissionRetry(playerId, playerName);
+            } else {
+                plugin.getLogger().severe("Permanent HTTP failure while synchronizing voice access for "
+                        + playerId + "; durable recovery state remains pending and admission stays blocked.");
+            }
             plugin.getLogger().log(Level.WARNING,
                     "Remote voice access state could not be synchronized for " + playerId, error);
             if (pendingRequestId != null && pendingRequestId.equals(pendingRequests.get(playerId))) {
@@ -851,7 +857,7 @@ public final class VoicePlayerManager implements PluginMessageListener, Listener
                     "Voice moderation was not confirmed for " + operation.playerId()
                             + "; the durable operation will be retried.", error);
         }
-        scheduleModerationRetry(operation);
+        scheduleModerationRetry(operation, error);
     }
 
     private void dispatchPendingModerationOperation(ModerationOperation operation) {
@@ -863,13 +869,13 @@ public final class VoicePlayerManager implements PluginMessageListener, Listener
             request = provider.setMuted(operation.playerId(), operation.serverId(), operation.room(),
                     operation.muted(), operation.revision(), operation.operationId());
         } catch (RuntimeException exception) {
-            scheduleModerationRetry(operation);
+            scheduleModerationRetry(operation, exception);
             plugin.getLogger().log(Level.WARNING,
                     "Could not dispatch pending voice moderation operation for " + operation.playerId(), exception);
             return;
         }
         if (request == null) {
-            scheduleModerationRetry(operation);
+            scheduleModerationRetry(operation, new IllegalStateException("Moderation provider returned no future."));
             return;
         }
         request.whenComplete((ignored, error) -> {
@@ -925,7 +931,12 @@ public final class VoicePlayerManager implements PluginMessageListener, Listener
                 && operation.operationId().toString().equals(pending.getString("operation-id"));
     }
 
-    private void scheduleModerationRetry(ModerationOperation operation) {
+    private void scheduleModerationRetry(ModerationOperation operation, Throwable failure) {
+        if (!VoiceBackendHttpException.isRetryable(failure)) {
+            plugin.getLogger().severe("Permanent HTTP failure while applying voice moderation for "
+                    + operation.playerId() + "; the durable operation remains pending and voice admission stays blocked.");
+            return;
+        }
         if (!isPendingModerationOperationCurrent(operation)) return;
         String operationKey = moderationScopeKey(
                 operation.playerId(), operation.serverId(), operation.room());
@@ -1297,7 +1308,12 @@ public final class VoicePlayerManager implements PluginMessageListener, Listener
                 if (error != null) {
                     plugin.getLogger().log(Level.WARNING,
                             "Scoped voice access denial remains queued for " + marker.playerId() + ".", error);
-                    scheduleRecoveredDenialRetry(marker, finalizeOnSuccess, true);
+                    if (VoiceBackendHttpException.isRetryable(error)) {
+                        scheduleRecoveredDenialRetry(marker, finalizeOnSuccess, true);
+                    } else {
+                        plugin.getLogger().severe("Permanent HTTP failure while replaying voice access denial for "
+                                + marker.playerId() + "; the durable denial remains pending and admission stays blocked.");
+                    }
                     return;
                 }
                 if (!finalizeOnSuccess) return;
