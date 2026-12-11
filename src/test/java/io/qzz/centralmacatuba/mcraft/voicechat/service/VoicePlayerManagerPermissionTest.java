@@ -898,9 +898,11 @@ class VoicePlayerManagerPermissionTest {
         state.save(new File(plugin.getDataFolder(), "state.yml"));
 
         List<Boolean> allowedStates = new ArrayList<>();
+        List<String> reasons = new ArrayList<>();
         List<CompletableFuture<Void>> responses = new ArrayList<>();
         VoiceAccessProvider accessProvider = (uuid, serverId, room, allowed, revision, operationId, reason) -> {
             allowedStates.add(allowed);
+            reasons.add(reason);
             CompletableFuture<Void> response = new CompletableFuture<>();
             responses.add(response);
             return response;
@@ -910,6 +912,7 @@ class VoicePlayerManagerPermissionTest {
                 accessProvider);
         manager.reconcilePendingAccessDenials();
         assertEquals(List.of(false), allowedStates);
+        assertEquals(List.of("startup-recovery"), reasons);
 
         responses.get(0).completeExceptionally(new IllegalStateException("temporary backend failure"));
         server.getScheduler().performOneTick();
@@ -921,12 +924,15 @@ class VoicePlayerManagerPermissionTest {
         for (int tick = 0; tick < 110; tick++) server.getScheduler().performOneTick();
         assertEquals(List.of(false, false), allowedStates,
                 "The durable recovered denial must be retried before any new grant.");
+        assertEquals(List.of("startup-recovery", "startup-recovery"), reasons,
+                "Retrying the same durable operation must preserve its original audit reason.");
         responses.get(1).complete(null);
         server.getScheduler().performOneTick();
 
         manager.onPluginMessageReceived(VoiceMessageCodec.CHANNEL, player,
                 VoiceMessageCodec.encode("enable", new JsonObject()));
         assertEquals(List.of(false, false, true), allowedStates);
+        assertEquals(List.of("startup-recovery", "startup-recovery", "permission-granted"), reasons);
         responses.get(2).complete(null);
         server.getScheduler().performOneTick();
         for (int tick = 0; tick < 110; tick++) server.getScheduler().performOneTick();
