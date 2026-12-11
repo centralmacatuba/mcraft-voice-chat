@@ -10,7 +10,7 @@ This document defines the normative, implementation-neutral server-to-server con
 - Never return the LiveKit API secret.
 - Do not trust public clients to choose arbitrary participant identities, rooms, or server IDs.
 - Apply rate limits and audit administrative moderation changes.
-- Never log Authorization headers, JWTs, or full response bodies.
+- Never log Authorization headers, JWTs, or full response bodies. Audit access denials with the authenticated Paper server identity, player UUID, room, revision, operation ID, and validated `reason` field; do not use the client-supplied reason as a substitute for the authenticated server identity.
 - Do not redirect requests to another host.
 - Require LiveKit URLs to use WSS. Insecure WS is disabled by default and may only be opted into for loopback local testing with `voice-chat.token-provider.allow-insecure-loopback: true`.
 
@@ -81,12 +81,13 @@ Body:
   "room": "minecraft-survival",
   "source": "paper-permission",
   "allowed": false,
+  "reason": "permission-revoked",
   "revision": 7,
   "operationId": "22222222-2222-4222-8222-222222222222"
 }
 ```
 
-The plugin also sends `Idempotency-Key: <operationId>`. The `paper-permission` source represents the player's current eligibility to use voice chat: the player is online on this Paper server and has `mcraftvoice.use`. The plugin sends `allowed=false` both when that permission is revoked and when the player quits, and sends `allowed=true` before provisioning a token after a permitted player enables voice chat. The backend must keep this source separate from moderation, account, and administrative policies: `allowed=true` clears only this source's denial and must never override another active deny.
+The plugin also sends `Idempotency-Key: <operationId>`. The `reason` field is a bounded audit value supplied by the Paper plugin (for example `permission-granted`, `permission-revoked`, `permission-missing`, `player-quit`, `startup-recovery`, `shutdown-recovery`, or `legacy-recovery`). The backend must validate and persist this reason with the operation, the authenticated Paper server identity, the player UUID, the room, and the revision; it must not trust `serverId` in the payload as the authenticated identity. The `paper-permission` source represents the player's current eligibility to use voice chat: the player is online on this Paper server and has `mcraftvoice.use`. The plugin sends `allowed=false` both when that permission is revoked and when the player quits, and sends `allowed=true` before provisioning a token after a permitted player enables voice chat. The backend must keep this source separate from moderation, account, and administrative policies: `allowed=true` clears only this source's denial and must never override another active deny.
 
 The backend must authenticate the Paper server and apply an atomic, monotonic revision check scoped by `(authenticatedServerId, room, playerUuid, source)`. Look up an existing operation ID before stale-revision rejection. If the operation is already complete and still represents the latest effective state, return its stored result. If it was recorded but reconciliation is still pending, resume/retry that reconciliation without creating another logical mutation, and return 2xx only after the latest effective state is confirmed. Reuse with a different payload is rejected. Persist the permission-source state and accepted revision durably before returning success. A stale revision must not overwrite a newer permission state.
 
