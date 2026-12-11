@@ -60,6 +60,7 @@ jobs:
       - name: Run tests and build plugin
         run: ./gradlew --no-daemon --warning-mode all clean test build jacocoTestReport
       - name: Upload coverage to Coveralls
+        if: always() && hashFiles('build/reports/jacoco/test/jacocoTestReport.xml') != ''
         uses: coverallsapp/github-action@8d6379e14d29928660c4ba802d8e85393440b329 # v2.3.8
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
