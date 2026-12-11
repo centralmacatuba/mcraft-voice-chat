@@ -19,7 +19,7 @@ public final class HttpVoiceModerationProvider implements VoiceModerationProvide
     private final Duration requestTimeout;
 
     public HttpVoiceModerationProvider(URI endpoint, String bearerToken, Duration requestTimeout) {
-        this(endpoint, bearerToken, requestTimeout, createHttpClient(requestTimeout));
+        this(endpoint, bearerToken, requestTimeout, HttpProviderSupport.createHttpClient(requestTimeout));
     }
 
     HttpVoiceModerationProvider(URI endpoint, String bearerToken, Duration requestTimeout, HttpClient client) {
@@ -47,27 +47,6 @@ public final class HttpVoiceModerationProvider implements VoiceModerationProvide
         client.shutdownNow();
     }
 
-    private static HttpResponse.BodyHandler<Void> cancelUnusedResponseBody() {
-        return responseInfo -> new HttpResponse.BodySubscriber<>() {
-            private final java.util.concurrent.CompletionStage<Void> body =
-                    CompletableFuture.completedFuture(null);
-
-            @Override public java.util.concurrent.CompletionStage<Void> getBody() { return body; }
-            @Override public void onSubscribe(java.util.concurrent.Flow.Subscription subscription) {
-                subscription.cancel();
-            }
-            @Override public void onNext(java.util.List<java.nio.ByteBuffer> items) {}
-            @Override public void onError(Throwable throwable) {}
-            @Override public void onComplete() {}
-        };
-    }
-
-    private static HttpClient createHttpClient(Duration timeout) {
-        HttpClient.Builder builder = HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NEVER);
-        if (timeout != null && !timeout.isZero() && !timeout.isNegative()) builder.connectTimeout(timeout);
-        return builder.build();
-    }
-
     @Override
     public CompletableFuture<Void> setMuted(UUID playerUuid, String serverId, String room, boolean muted,
                                             long revision, UUID operationId) {
@@ -89,10 +68,10 @@ public final class HttpVoiceModerationProvider implements VoiceModerationProvide
                 .header("Cache-Control", "no-store")
                 .header("Idempotency-Key", operationId.toString())
                 .POST(HttpRequest.BodyPublishers.ofString(body.toString())).build();
-        return client.sendAsync(request, cancelUnusedResponseBody()).thenApply(response -> {
+        return client.sendAsync(request, HttpProviderSupport.cancelUnusedResponseBody()).thenApply(response -> {
             if (response.statusCode() < 200 || response.statusCode() >= 300) {
-                throw new CompletionException(new IllegalStateException(
-                        "Voice moderation backend returned HTTP " + response.statusCode()));
+                throw new CompletionException(new VoiceBackendHttpException(
+                        "Voice moderation", response.statusCode()));
             }
             return null;
         });
