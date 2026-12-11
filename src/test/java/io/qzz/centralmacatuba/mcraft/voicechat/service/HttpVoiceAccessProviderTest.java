@@ -30,6 +30,13 @@ class HttpVoiceAccessProviderTest {
         assertThrows(CompletionException.class, () -> provider.setPermissionAllowed(
                 UUID.randomUUID(), "server", "room", false, 0L, UUID.randomUUID()).join());
         assertEquals(0, client.callCount());
+        assertThrows(CompletionException.class, () -> provider.setPermissionAllowed(
+                UUID.randomUUID(), "server", "room", false, 1L, UUID.randomUUID(), "arbitrary").join());
+        assertThrows(CompletionException.class, () -> provider.setPermissionAllowed(
+                UUID.randomUUID(), "server" + (char) 10 + "forged", "room", false, 1L, UUID.randomUUID(), "player_quit").join());
+        assertThrows(CompletionException.class, () -> provider.setPermissionAllowed(
+                UUID.randomUUID(), "s".repeat(129), "room", false, 1L, UUID.randomUUID(), "player_quit").join());
+        assertEquals(0, client.callCount());
     }
 
     @Test
@@ -42,7 +49,7 @@ class HttpVoiceAccessProviderTest {
         UUID operationId = UUID.fromString("22222222-2222-4222-8222-222222222222");
 
         assertDoesNotThrow(() -> provider.setPermissionAllowed(
-                playerId, "survival-1", "survival", false, 7L, operationId).join());
+                playerId, "survival-1", "survival", false, 7L, operationId, "player_quit").join());
 
         assertEquals(1, client.callCount());
         assertEquals("POST", client.lastRequest().method());
@@ -62,6 +69,7 @@ class HttpVoiceAccessProviderTest {
         assertFalse(body.get("allowed").getAsBoolean());
         assertEquals(7L, body.get("revision").getAsLong());
         assertEquals(operationId.toString(), body.get("operationId").getAsString());
+        assertEquals("player_quit", body.get("reason").getAsString());
     }
 
     @Test
@@ -76,6 +84,17 @@ class HttpVoiceAccessProviderTest {
         }
     }
 
+    @Test
+    void retriesOnlyTransientBackendHttpStatuses() {
+        for (int status : new int[]{408, 425, 429, 500, 502, 503, 599}) {
+            assertTrue(new VoiceBackendHttpException("temporary", status).isRetryable(), "status " + status);
+        }
+        for (int status : new int[]{400, 401, 403, 404, 409, 422}) {
+            assertFalse(new VoiceBackendHttpException("permanent", status).isRetryable(), "status " + status);
+        }
+        assertFalse(VoiceBackendHttpException.isRetryable(new IllegalArgumentException("invalid scope")));
+        assertTrue(VoiceBackendHttpException.isRetryable(new java.io.IOException("temporary network failure")));
+    }
     @Test
     void cancelsUnusedResponseBodyAndCompletesFromHeaders() {
         StubHttpClient client = new StubHttpClient(503, null, true);

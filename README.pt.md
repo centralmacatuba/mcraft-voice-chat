@@ -101,7 +101,7 @@ As revisões, os espelhos de mute por escopo, os marcadores de recuperação de 
 
 Todos os endpoints configurados do backend devem usar HTTPS. A URL LiveKit retornada aos clientes deve usar `wss://`. URLs `ws://` são rejeitadas por padrão; só podem ser habilitadas pela configuração explícita `voice-chat.token-provider.allow-insecure-loopback: true`, e apenas para hosts loopback durante testes locais. Mantenha essa opção como `false` em produção.
 
-O endpoint opcional de controle de acesso deve implementar o contrato versionado e específico por origem em `docs/backend-contract.pt-BR.md`. Quando configurado, o plugin sincroniza `mcraftvoice.use` antes de solicitar um token e envia uma negação durável quando a permissão é revogada ou o jogador sai do servidor. O backend deve serializar alterações de admissão com a emissão de tokens e não pode permitir que essa origem de permissão sobrescreva negações independentes de moderação/administração. As permissões são verificadas independentemente das atualizações de proximidade; o padrão é 20 ticks (1 segundo), limitado a 1..200 ticks. Sem esse endpoint, somente o estado local/pendente é invalidado e a desconexão remota do participante não é garantida.
+O endpoint opcional de controle de acesso deve implementar o contrato versionado e específico por origem em `docs/backend-contract.pt-BR.md`. Quando configurado, o plugin sincroniza `mcraftvoice.use` antes de solicitar um token e envia uma negação durável quando a permissão é revogada, o jogador sai do servidor ou o cliente desativa a voz (`client_disabled`). O backend deve serializar alterações de admissão com a emissão de tokens e não pode permitir que essa origem de permissão sobrescreva negações independentes de moderação/administração. As permissões são verificadas independentemente das atualizações de proximidade; o padrão é 20 ticks (1 segundo), limitado a 1..200 ticks. Sem esse endpoint, somente o estado local/pendente é invalidado e a desconexão remota do participante não é garantida.
 
 Se o endpoint de moderação não estiver configurado, os comandos de moderação permanecem indisponíveis. Isso é intencional: uma indicação de mute enviada ao cliente não é uma fronteira de segurança.
 
@@ -114,9 +114,9 @@ Se o endpoint de moderação não estiver configurado, os comandos de moderaçã
 
 A moderação offline resolve jogadores pelo cache de identidades offline do Paper. O jogador precisa ter entrado no servidor ao menos uma vez; nomes desconhecidos não são resolvidos por consultas de rede bloqueantes.
 
-Permissões: `mcraftvoice.use` (padrão: todos) e `mcraftvoice.moderate` (padrão: operadores).
+Permissões: `mcraftvoice.use` (padrão: todos), `mcraftvoice.moderate` (padrão: operadores) e `mcraftvoice.status` (padrão: operadores; protege a saída de diagnóstico).
 
-A revogação de `mcraftvoice.use` faz o plugin invalidar o estado local de sessão ativa/pendente na próxima verificação de permissão e, quando o endpoint de controle de acesso está configurado, enviar uma negação remota versionada de admissão quando a permissão é perdida ou o jogador sai do servidor. O protocolo atual de mensagens não possui uma ação `disable` do servidor para o cliente. A desconexão remota e o bloqueio de renovação/reconexão dependem, portanto, de o backend implementar o contrato documentado; sem esse endpoint, somente a limpeza local é garantida.
+A revogação de `mcraftvoice.use` faz o plugin invalidar o estado local de sessão ativa/pendente na próxima verificação de permissão e, quando o endpoint de controle de acesso está configurado, enviar uma negação remota versionada de admissão quando a permissão é perdida, o jogador sai do servidor ou o cliente desativa a voz/desregistra o canal. O protocolo atual de mensagens não possui uma ação `disable` do servidor para o cliente. A desconexão remota e o bloqueio de renovação/reconexão dependem, portanto, de o backend implementar o contrato documentado; sem esse endpoint, somente a limpeza local é garantida.
 
 ## Build e releases
 

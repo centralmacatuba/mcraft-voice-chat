@@ -68,6 +68,25 @@ class ModerationRevisionContractTest {
     }
 
     @Test
+    void replayOfSupersededOperationReturnsLatestAcceptedState() {
+        ContractStore store = new ContractStore();
+        Scope scope = new Scope("server-a", "room-a", UUID.randomUUID());
+        UUID olderOperation = UUID.randomUUID();
+        UUID newerOperation = UUID.randomUUID();
+
+        State older = store.apply(scope, 7L, olderOperation, true);
+        State newer = store.apply(scope, 8L, newerOperation, false);
+        State replay = store.apply(scope, 7L, olderOperation, true);
+
+        assertEquals(8L, replay.revision());
+        assertEquals(newerOperation, replay.operationId());
+        assertFalse(replay.muted());
+        assertEquals(newer, replay);
+        assertEquals(2, store.acceptedMutationCount());
+        assertEquals(7L, older.revision());
+    }
+
+    @Test
     void operationIdCannotBeReusedWithDifferentPayloadOrScope() {
         ContractStore store = new ContractStore();
         UUID player = UUID.randomUUID();
@@ -96,7 +115,11 @@ class ModerationRevisionContractTest {
                 State previousState = previousOperation.state();
                 if (previousOperation.scope().equals(scope) && previousState.revision() == revision
                         && previousState.muted() == muted) {
-                    return previousState;
+                    State latest = states.get(scope);
+                    // A replay must never claim that a superseded mutation is still effective.
+                    // The backend must reconcile this latest state in LiveKit before returning 2xx.
+                    if (latest == null) throw new IllegalStateException("Accepted operation has no current state.");
+                    return latest;
                 }
                 throw new IllegalArgumentException("Idempotency key reused with a different payload.");
             }

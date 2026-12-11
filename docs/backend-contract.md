@@ -60,6 +60,8 @@ The JWT must use HS256; set `sub` to the exact Minecraft UUID and `video.room` t
 
 LiveKit refreshes access tokens for connected clients, so an active client may hold a server-refreshed token rather than the original join token. On LiveKit Cloud, permission updates and participant removal revoke tokens using the `nbf` timestamp; the default cutoff includes a one-minute clock-skew buffer, and revocation remains effective for 10 minutes. On self-hosted LiveKit, permission updates affect connected participants and revoke publishing (which unpublishes existing tracks), but do not invalidate already-issued or refreshed tokens for future reconnects. A short initial TTL alone is therefore not an immediate-revocation guarantee. Enforce admission policy in the backend and do not issue new tokens after access is revoked. See the [LiveKit token and grant documentation](https://docs.livekit.io/frontends/reference/tokens-grants/) and [participant management documentation](https://docs.livekit.io/intro/basics/rooms-participants-tracks/participants/).
 
+Within the `video` object, the plugin accepts only `room`, `roomJoin`, `canPublish`, `canSubscribe`, and optional `canPublishSources`. When present, `canPublishSources` must contain only `microphone`. Additional claims or privileges such as `roomAdmin`, `roomCreate`, `canPublishData`, `hidden`, `recorder`, `ingressAdmin`, and `canManageParticipants` are rejected, even if the backend includes them by default. The backend should issue the minimum grant set required for voice.
+
 The plugin decodes and validates claims but does not cryptographically verify the JWT signature. Signing and signature trust remain the responsibility of the trusted backend and LiveKit.
 
 ## Proximity and subscription privacy
@@ -82,11 +84,13 @@ Body:
   "source": "paper-permission",
   "allowed": false,
   "revision": 7,
-  "operationId": "22222222-2222-4222-8222-222222222222"
+  "operationId": "22222222-2222-4222-8222-222222222222",
+  "reason": "player_quit"
 }
 ```
 
-The plugin also sends `Idempotency-Key: <operationId>`. The `paper-permission` source represents the player's current eligibility to use voice chat: the player is online on this Paper server and has `mcraftvoice.use`. The plugin sends `allowed=false` both when that permission is revoked and when the player quits, and sends `allowed=true` before provisioning a token after a permitted player enables voice chat. The backend must keep this source separate from moderation, account, and administrative policies: `allowed=true` clears only this source's denial and must never override another active deny.
+The `reason` field is required audit metadata and must be stored with the operation. Accepted values are `permission_granted`, `permission_revoked`, `permission_missing_on_join`, `player_quit`, `permission_revoked_during_sync`, `permission_sync_retry`, `startup_recovery`, `plugin_shutdown`, `client_disabled`, `legacy_recovery`, and `unspecified`. It explains why the Paper permission source changed; it must not alter authorization policy. The plugin persists the reason with its recovery marker so retries and restart reconciliation retain the original audit context.
+The plugin also sends `Idempotency-Key: <operationId>`. The `paper-permission` source represents the player's current eligibility to use voice chat: the player is online on this Paper server, has `mcraftvoice.use`, and has opted into an active voice session. The client sends `allowed=false` with reason `client_disabled` when voice is disabled or its plugin channel is unregistered; a later `enable` sends a higher-revision grant. The plugin sends `allowed=false` both when that permission is revoked and when the player quits, and sends `allowed=true` before provisioning a token after a permitted player enables voice chat. The backend must keep this source separate from moderation, account, and administrative policies: `allowed=true` clears only this source's denial and must never override another active deny.
 
 The backend must authenticate the Paper server and apply an atomic, monotonic revision check scoped by `(authenticatedServerId, room, playerUuid, source)`. Look up an existing operation ID before stale-revision rejection. If the operation is already complete and still represents the latest effective state, return its stored result. If it was recorded but reconciliation is still pending, resume/retry that reconciliation without creating another logical mutation, and return 2xx only after the latest effective state is confirmed. Reuse with a different payload is rejected. Persist the permission-source state and accepted revision durably before returning success. A stale revision must not overwrite a newer permission state.
 
@@ -154,7 +158,7 @@ The per-player queue in the plugin only serializes local dispatch. The backend c
 
 A client-side `forceMuted` hint is not enforcement. The LiveKit participant permission is the enforcement boundary. If the participant is offline, persist the policy and ensure the next token has publishing disabled.
 
-When `mcraftvoice.use` is revoked or the player quits, the plugin immediately invalidates local active/pending session state. If `voice-chat.access-control.endpoint` is configured, it also sends a revisioned `allowed=false` update to request remote admission revocation. The actual LiveKit disconnect and reconnect denial are guaranteed only when the backend implements the ordering, fencing, and reconciliation requirements above; the plugin cannot independently prove that remote enforcement has completed. Without the endpoint, revocation is local only. The upstream protocol still has no server-to-client disable action, so do not describe local cleanup alone as immediate remote revocation.
+When `mcraftvoice.use` is revoked or the player quits, the plugin immediately invalidates local active/pending session state. When the client sends `disable` or unregisters its channel, the plugin also invalidates the local session and, when `voice-chat.access-control.endpoint` is configured, sends `allowed=false` with reason `client_disabled`; this requests remote revocation even if the player's permission remains granted. Permission loss and quit use their corresponding reasons (`permission_revoked` or `player_quit`). The actual LiveKit disconnect and reconnect denial are guaranteed only when the backend implements the ordering, fencing, and reconciliation requirements above; the plugin cannot independently prove that remote enforcement has completed. Without the endpoint, remote revocation is not guaranteed. The upstream protocol still has no server-to-client disable action, so local cleanup alone must not be described as immediate remote revocation.
 
 ## Operations
 

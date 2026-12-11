@@ -163,6 +163,53 @@ class HttpVoiceTokenProviderTest {
                 PLAYER_ID, ROOM, Duration.ofMinutes(15)));
     }
 
+    @Test
+    void rejectsPrivilegedOrUnsupportedVideoGrants() {
+        for (String grant : java.util.List.of(
+                "roomAdmin", "roomCreate", "canPublishData", "hidden", "recorder",
+                "ingressAdmin", "canManageParticipants", "canUpdateOwnMetadata")) {
+            assertThrows(IllegalStateException.class, () -> HttpVoiceTokenProvider.validateTokenClaims(
+                    tokenWithVideoGrant(grant), PLAYER_ID, ROOM, Duration.ofMinutes(15)), grant);
+        }
+    }
+
+    @Test
+    void acceptsMicrophoneOnlyPublishSources() {
+        JsonObject header = new JsonObject();
+        header.addProperty("alg", "HS256");
+        JsonObject video = new JsonObject();
+        video.addProperty("room", ROOM);
+        video.addProperty("roomJoin", true);
+        video.addProperty("canPublish", true);
+        video.addProperty("canSubscribe", true);
+        video.add("canPublishSources", new com.google.gson.JsonArray());
+        video.getAsJsonArray("canPublishSources").add("microphone");
+        JsonObject claims = new JsonObject();
+        claims.addProperty("sub", PLAYER_ID.toString());
+        claims.addProperty("exp", Instant.now().plusSeconds(300).getEpochSecond());
+        claims.addProperty("nbf", Instant.now().minusSeconds(1).getEpochSecond());
+        claims.add("video", video);
+        assertDoesNotThrow(() -> HttpVoiceTokenProvider.validateTokenClaims(
+                encodeJwt(header, claims), PLAYER_ID, ROOM, Duration.ofMinutes(15)));
+    }
+
+    private static String tokenWithVideoGrant(String grant) {
+        JsonObject header = new JsonObject();
+        header.addProperty("alg", "HS256");
+        JsonObject video = new JsonObject();
+        video.addProperty("room", ROOM);
+        video.addProperty("roomJoin", true);
+        video.addProperty("canPublish", true);
+        video.addProperty("canSubscribe", true);
+        video.addProperty(grant, true);
+        JsonObject claims = new JsonObject();
+        claims.addProperty("sub", PLAYER_ID.toString());
+        claims.addProperty("exp", Instant.now().plusSeconds(300).getEpochSecond());
+        claims.addProperty("nbf", Instant.now().minusSeconds(1).getEpochSecond());
+        claims.add("video", video);
+        return encodeJwt(header, claims);
+    }
+
     private static String token(String identity, String room, long expiresAt,
                                 boolean roomJoin, boolean canPublish, boolean canSubscribe) {
         return tokenWithAlgorithm("HS256", identity, room, expiresAt, roomJoin, canPublish, canSubscribe);

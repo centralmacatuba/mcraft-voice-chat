@@ -38,6 +38,17 @@ public final class HttpVoiceAccessProvider implements VoiceAccessProvider {
         this.client = Objects.requireNonNull(client, "client");
     }
 
+    private static boolean isValidIdentifier(String value) {
+        return value != null && !value.isBlank() && value.length() <= 128
+                && value.chars().noneMatch(Character::isISOControl);
+    }
+    private static boolean isValidReason(String reason) {
+        return reason != null && java.util.Set.of(
+                "permission_granted", "permission_revoked", "permission_missing_on_join",
+                "player_quit", "permission_revoked_during_sync", "permission_sync_retry",
+                "startup_recovery", "plugin_shutdown", "client_disabled", "legacy_recovery", "unspecified")
+                .contains(reason);
+    }
     private static HttpResponse.BodyHandler<Void> cancelUnusedResponseBody() {
         return responseInfo -> new HttpResponse.BodySubscriber<>() {
             private final java.util.concurrent.CompletionStage<Void> body =
@@ -60,10 +71,17 @@ public final class HttpVoiceAccessProvider implements VoiceAccessProvider {
     }
 
     @Override
+    public void close() {
+        // Durable access/moderation outboxes are persisted before dispatch; do not block server shutdown.
+        client.shutdownNow();
+    }
+
+    @Override
     public CompletableFuture<Void> setPermissionAllowed(UUID playerUuid, String serverId, String room,
-                                                        boolean allowed, long revision, UUID operationId) {
-        if (playerUuid == null || serverId == null || serverId.isBlank() || room == null || room.isBlank()
-                || revision < 1 || operationId == null) {
+                                                        boolean allowed, long revision, UUID operationId,
+                                                        String reason) {
+        if (playerUuid == null || !isValidIdentifier(serverId) || !isValidIdentifier(room)
+                || revision < 1 || operationId == null || !isValidReason(reason)) {
             return CompletableFuture.failedFuture(
                     new IllegalArgumentException("Player, server, room, revision, and operation ID are required."));
         }
@@ -75,6 +93,7 @@ public final class HttpVoiceAccessProvider implements VoiceAccessProvider {
         body.addProperty("allowed", allowed);
         body.addProperty("revision", revision);
         body.addProperty("operationId", operationId.toString());
+        body.addProperty("reason", reason);
 
         HttpRequest request = HttpRequest.newBuilder(endpoint).timeout(requestTimeout)
                 .header("Authorization", "Bearer " + bearerToken)
@@ -86,8 +105,9 @@ public final class HttpVoiceAccessProvider implements VoiceAccessProvider {
 
         return client.sendAsync(request, cancelUnusedResponseBody()).thenApply(response -> {
             if (response.statusCode() < 200 || response.statusCode() >= 300) {
-                throw new CompletionException(new IllegalStateException(
-                        "Voice access-control backend returned HTTP " + response.statusCode()));
+                throw new CompletionException(new VoiceBackendHttpException(
+                        "Voice access-control backend returned HTTP " + response.statusCode(),
+                        response.statusCode()));
             }
             return null;
         });

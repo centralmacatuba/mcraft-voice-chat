@@ -19,3 +19,6 @@ permissions:
   mcraftvoice.moderate:
     description: Allows moderation of voice chat participants.
     default: op
+  mcraftvoice.status:
+    description: Allows viewing voice chat backend and session diagnostics.
+    default: op

@@ -42,7 +42,9 @@ This checklist describes tests that require a real Paper server, a compatible Mi
 
 - Paper 1.21.11 and Java 21.
 - Plugin built with `./gradlew clean test build`.
-- A client build that implements `minecraft-web-client:voice-chat`; record its exact version or commit.
+- Use the upstream [zardoy/minecraft-web-client v2.3.0 release](https://github.com/zardoy/minecraft-web-client/releases/tag/v2.3.0), pinned to release commit `637b62f9086d8d33844e7562d1e23a4b5ca408bb`. This release includes the official LiveKit voice-chat integration introduced by commit `f1c8a0c0af55eff26febe9c577dbeb61f3a13811`. Do not use an unpinned `next` build for acceptance evidence.
+- The client registers `minecraft-web-client:voice-chat` with two signed-i16 strings (`action`, `json`), sends `enable`/`disable`, and consumes `available`, `config`, and `nearby`. The plugin `config` payload must provide `url`, `room`, `token`, `identity`, `hearingRange`, and `moderated`; `nearby` must provide `players` and `forceMuted`. Verify these fields against the pinned client source before running the manual tests.
+- Record both the release tag and full commit SHA in the evidence. A source review or protocol bot is not a substitute for running the released browser client and confirming microphone permission, LiveKit connection, and bidirectional WebRTC audio.
 - A backend implementing [the token and moderation contract](backend-contract.md).
 - A dedicated non-production LiveKit room.
 - A test account with `mcraftvoice.use` and an operator account with `mcraftvoice.moderate`.
@@ -74,6 +76,7 @@ These checks require the access-control endpoint described in the backend contra
 
 - Configure the access-control endpoint and verify the status command reports remote participant revocation as configured.
 - Enable voice chat for a permitted player; verify the plugin sends `allowed=true` and does not request a token until the backend acknowledges the permission-source update.
+- Disable voice chat or unregister the client channel; verify the plugin sends a higher-revision `allowed=false` with reason `client_disabled`, and a later enable sends a new higher-revision grant before requesting a token.
 - Revoke `mcraftvoice.use` from an active player; verify local session/proximity state is invalidated on the next permission poll (default 20 ticks), then verify the backend receives a higher-revision `allowed=false` operation and disconnects the LiveKit participant.
 - Revoke permission while both the permission grant and token request are pending. Delay the older grant response; verify the plugin never sends a token after local permission loss and the backend's revision/fencing logic leaves the latest deny effective.
 - Quit the Paper server while voice chat is active; verify the plugin sends `allowed=false` so a stale LiveKit participant cannot reconnect after leaving the game server.

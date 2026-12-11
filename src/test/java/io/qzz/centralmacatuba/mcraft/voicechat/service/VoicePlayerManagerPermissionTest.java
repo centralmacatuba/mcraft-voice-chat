@@ -43,6 +43,94 @@ class VoicePlayerManagerPermissionTest {
     }
 
     @Test
+    void refusesToResetASemanticallyCorruptAccessRevision() throws Exception {
+        UUID playerId = UUID.randomUUID();
+        YamlConfiguration state = new YamlConfiguration();
+        state.set("voice-chat.access-control.revisions." + playerId, "not-a-number");
+        state.save(new File(plugin.getDataFolder(), "state.yml"));
+
+        assertThrows(IllegalStateException.class, () -> new VoicePlayerManager(plugin, null, null));
+    }
+
+    @Test
+    void refusesToDiscardAnInvalidDurableAccessMarker() throws Exception {
+        YamlConfiguration state = new YamlConfiguration();
+        state.set("voice-chat.access-control.remote-allowed-scopes", List.of("corrupt-marker"));
+        state.save(new File(plugin.getDataFolder(), "state.yml"));
+
+        assertThrows(IllegalStateException.class, () -> new VoicePlayerManager(plugin, null, null));
+    }
+
+    @Test
+    void refusesToReplayASemanticallyCorruptPendingModerationOperation() throws Exception {
+        UUID playerId = UUID.randomUUID();
+        String key = VoicePlayerManager.moderationScopeKey(playerId, "server", "room");
+        YamlConfiguration state = new YamlConfiguration();
+        state.createSection("voice-chat.moderation.pending-operations." + key, Map.of(
+                "player-id", playerId.toString(), "server-id", "server", "room", "room",
+                "muted", true, "revision", -1L, "operation-id", UUID.randomUUID().toString()));
+        state.save(new File(plugin.getDataFolder(), "state.yml"));
+
+        assertThrows(IllegalStateException.class, () -> new VoicePlayerManager(plugin, null, null));
+    }
+    @Test
+    void persistsAndSendsPlayerQuitAuditReason() throws Exception {
+        Player player = addVoicePlayer();
+        List<String> reasons = new ArrayList<>();
+        CompletableFuture<Void> pending = new CompletableFuture<>();
+        VoiceAccessProvider accessProvider = (uuid, serverId, room, allowed, revision, operationId, reason) -> {
+            reasons.add(reason);
+            return pending;
+        };
+        VoicePlayerManager manager = new VoicePlayerManager(plugin, null, accessProvider);
+
+        manager.onPlayerQuit(player);
+
+        assertEquals(List.of("player_quit"), reasons);
+        YamlConfiguration state = YamlConfiguration.loadConfiguration(
+                new File(plugin.getDataFolder(), "state.yml"));
+        List<String> markers = state.getStringList("voice-chat.access-control.pending-denial-scopes");
+        assertEquals(1, markers.size());
+        String[] fields = markers.get(0).split("\\|", -1);
+        assertEquals("player_quit", new String(Base64.getUrlDecoder().decode(fields[5]),
+                java.nio.charset.StandardCharsets.UTF_8));
+    }
+    @Test
+    void clientDisableSendsHigherRevisionRemoteDenialAndInvalidatesPendingGrant() throws Exception {
+        Player player = addVoicePlayer();
+        List<Boolean> allowedStates = new ArrayList<>();
+        List<String> reasons = new ArrayList<>();
+        List<CompletableFuture<Void>> responses = new ArrayList<>();
+        AtomicInteger tokenRequests = new AtomicInteger();
+        VoiceAccessProvider accessProvider = (uuid, serverId, room, allowed, revision, operationId, reason) -> {
+            allowedStates.add(allowed);
+            reasons.add(reason);
+            CompletableFuture<Void> response = new CompletableFuture<>();
+            responses.add(response);
+            return response;
+        };
+        VoicePlayerManager manager = new VoicePlayerManager(plugin,
+                (uuid, username, serverId, room, forceMuted) -> {
+                    tokenRequests.incrementAndGet();
+                    return CompletableFuture.completedFuture(credentials());
+                }, accessProvider);
+
+        manager.onPluginMessageReceived(VoiceMessageCodec.CHANNEL, player,
+                VoiceMessageCodec.encode("enable", new JsonObject()));
+        manager.onPluginMessageReceived(VoiceMessageCodec.CHANNEL, player,
+                VoiceMessageCodec.encode("disable", new JsonObject()));
+
+        assertEquals(List.of(true, false), allowedStates);
+        assertEquals("client_disabled", reasons.get(1));
+        assertEquals(0, tokenRequests.get());
+        responses.get(0).complete(null);
+        server.getScheduler().performOneTick();
+        assertEquals(0, tokenRequests.get(), "A late grant acknowledgement must not issue a token after disable.");
+        responses.get(1).complete(null);
+        server.getScheduler().performOneTick();
+        assertTrue(manager.getActivePlayers().isEmpty());
+    }
+    @Test
     void pendingMuteInvalidatesAnInFlightUnmutedTokenBeforeSessionActivation() throws Exception {
         Player player = addVoicePlayer();
         List<Boolean> forceMutedRequests = new ArrayList<>();
@@ -107,7 +195,7 @@ class VoicePlayerManagerPermissionTest {
 
         AtomicInteger tokenRequests = new AtomicInteger();
         List<CompletableFuture<Void>> accessResponses = new ArrayList<>();
-        VoiceAccessProvider accessProvider = (uuid, serverId, room, allowed, revision, operationId) -> {
+        VoiceAccessProvider accessProvider = (uuid, serverId, room, allowed, revision, operationId, reason) -> {
             if (allowed) return CompletableFuture.completedFuture(null);
             CompletableFuture<Void> response = new CompletableFuture<>();
             accessResponses.add(response);
@@ -315,7 +403,7 @@ class VoicePlayerManagerPermissionTest {
         List<Boolean> allowedStates = new ArrayList<>();
         List<Long> revisions = new ArrayList<>();
         AtomicInteger tokenRequests = new AtomicInteger();
-        VoiceAccessProvider accessProvider = (uuid, serverId, room, allowed, revision, operationId) -> {
+        VoiceAccessProvider accessProvider = (uuid, serverId, room, allowed, revision, operationId, reason) -> {
             allowedStates.add(allowed);
             revisions.add(revision);
             return CompletableFuture.completedFuture(null);
@@ -351,7 +439,7 @@ class VoicePlayerManagerPermissionTest {
         List<Long> revisions = new ArrayList<>();
         List<CompletableFuture<Void>> responses = new ArrayList<>();
         AtomicInteger tokenRequests = new AtomicInteger();
-        VoiceAccessProvider accessProvider = (uuid, serverId, room, allowed, revision, operationId) -> {
+        VoiceAccessProvider accessProvider = (uuid, serverId, room, allowed, revision, operationId, reason) -> {
             allowedStates.add(allowed);
             revisions.add(revision);
             CompletableFuture<Void> response = new CompletableFuture<>();
@@ -389,7 +477,7 @@ class VoicePlayerManagerPermissionTest {
         List<Boolean> allowedStates = new ArrayList<>();
         CompletableFuture<VoiceCredentials> tokenResponse = new CompletableFuture<>();
         AtomicInteger tokenRequests = new AtomicInteger();
-        VoiceAccessProvider accessProvider = (uuid, serverId, room, allowed, revision, operationId) -> {
+        VoiceAccessProvider accessProvider = (uuid, serverId, room, allowed, revision, operationId, reason) -> {
             allowedStates.add(allowed);
             return CompletableFuture.completedFuture(null);
         };
@@ -421,7 +509,7 @@ class VoicePlayerManagerPermissionTest {
     void failsClosedAndReconcilesAnUncertainGrantWithADenial() throws Exception {
         AtomicInteger tokenRequests = new AtomicInteger();
         List<Boolean> allowedStates = new ArrayList<>();
-        VoiceAccessProvider accessProvider = (uuid, serverId, room, allowed, revision, operationId) -> {
+        VoiceAccessProvider accessProvider = (uuid, serverId, room, allowed, revision, operationId, reason) -> {
             allowedStates.add(allowed);
             return CompletableFuture.failedFuture(new IllegalStateException("backend unavailable"));
         };
@@ -450,7 +538,7 @@ class VoicePlayerManagerPermissionTest {
     @Test
     void revokesRemoteAdmissionWhenPlayerQuits() throws Exception {
         List<Boolean> allowedStates = new ArrayList<>();
-        VoiceAccessProvider accessProvider = (uuid, serverId, room, allowed, revision, operationId) -> {
+        VoiceAccessProvider accessProvider = (uuid, serverId, room, allowed, revision, operationId, reason) -> {
             allowedStates.add(allowed);
             return CompletableFuture.completedFuture(null);
         };
@@ -476,7 +564,7 @@ class VoicePlayerManagerPermissionTest {
     @Test
     void retriesRemoteRevocationAfterAccessRevisionPersistenceRecovers() throws Exception {
         List<Boolean> allowedStates = new ArrayList<>();
-        VoiceAccessProvider accessProvider = (uuid, serverId, room, allowed, revision, operationId) -> {
+        VoiceAccessProvider accessProvider = (uuid, serverId, room, allowed, revision, operationId, reason) -> {
             allowedStates.add(allowed);
             return CompletableFuture.completedFuture(null);
         };
@@ -523,7 +611,7 @@ class VoicePlayerManagerPermissionTest {
         List<Long> revisions = new ArrayList<>();
         List<CompletableFuture<Void>> responses = new ArrayList<>();
         AtomicInteger tokenRequests = new AtomicInteger();
-        VoiceAccessProvider accessProvider = (uuid, serverId, room, allowed, revision, operationId) -> {
+        VoiceAccessProvider accessProvider = (uuid, serverId, room, allowed, revision, operationId, reason) -> {
             allowedStates.add(allowed);
             revisions.add(revision);
             CompletableFuture<Void> response = new CompletableFuture<>();
@@ -627,7 +715,7 @@ class VoicePlayerManagerPermissionTest {
         plugin.getConfig().set("voice-chat.session.server-id", "old-server");
         plugin.getConfig().set("voice-chat.session.room", "old-room");
         List<String> calls = new ArrayList<>();
-        VoiceAccessProvider accessProvider = (uuid, serverId, room, allowed, revision, operationId) -> {
+        VoiceAccessProvider accessProvider = (uuid, serverId, room, allowed, revision, operationId, reason) -> {
             calls.add(uuid + "|" + serverId + "|" + room + "|" + allowed);
             return CompletableFuture.completedFuture(null);
         };
@@ -668,7 +756,7 @@ class VoicePlayerManagerPermissionTest {
                 accessMarker(playerId, "server-b", "room-b", 4L, UUID.randomUUID())));
         state.save(new File(plugin.getDataFolder(), "state.yml"));
         Map<String, Long> denialRevisions = new HashMap<>();
-        VoiceAccessProvider accessProvider = (uuid, serverId, room, allowed, revision, operationId) -> {
+        VoiceAccessProvider accessProvider = (uuid, serverId, room, allowed, revision, operationId, reason) -> {
             assertEquals(playerId, uuid);
             assertFalse(allowed);
             denialRevisions.put(serverId + "|" + room, revision);
@@ -696,7 +784,7 @@ class VoicePlayerManagerPermissionTest {
         plugin.getConfig().set("voice-chat.access-control.remote-allowed-players", List.of(playerId.toString()));
         plugin.saveConfig();
         List<String> deniedScopes = new ArrayList<>();
-        VoiceAccessProvider accessProvider = (uuid, serverId, room, allowed, revision, operationId) -> {
+        VoiceAccessProvider accessProvider = (uuid, serverId, room, allowed, revision, operationId, reason) -> {
             deniedScopes.add(serverId + "|" + room);
             return CompletableFuture.completedFuture(null);
         };
@@ -729,7 +817,7 @@ class VoicePlayerManagerPermissionTest {
         state.save(new File(plugin.getDataFolder(), "state.yml"));
         List<String> sentScopes = new ArrayList<>();
         List<Long> sentRevisions = new ArrayList<>();
-        VoiceAccessProvider accessProvider = (uuid, serverId, room, allowed, revision, operationId) -> {
+        VoiceAccessProvider accessProvider = (uuid, serverId, room, allowed, revision, operationId, reason) -> {
             assertEquals(playerId, uuid);
             assertFalse(allowed);
             sentScopes.add(serverId + "|" + room);
@@ -770,7 +858,7 @@ class VoicePlayerManagerPermissionTest {
     void keepsRetryingQuitDenialAfterRejoinUntilANewerGrantIsDispatched() throws Exception {
         List<Boolean> allowedStates = new ArrayList<>();
         AtomicInteger denialAttempts = new AtomicInteger();
-        VoiceAccessProvider accessProvider = (uuid, serverId, room, allowed, revision, operationId) -> {
+        VoiceAccessProvider accessProvider = (uuid, serverId, room, allowed, revision, operationId, reason) -> {
             allowedStates.add(allowed);
             if (!allowed && denialAttempts.incrementAndGet() == 1) {
                 return CompletableFuture.failedFuture(new IllegalStateException("temporary backend failure"));
@@ -810,7 +898,7 @@ class VoicePlayerManagerPermissionTest {
         state.set("voice-chat.access-control.revisions." + playerId, 3L);
         state.save(new File(plugin.getDataFolder(), "state.yml"));
         List<Long> denialRevisions = new ArrayList<>();
-        VoiceAccessProvider accessProvider = (uuid, serverId, room, allowed, revision, operationId) -> {
+        VoiceAccessProvider accessProvider = (uuid, serverId, room, allowed, revision, operationId, reason) -> {
             assertFalse(allowed);
             denialRevisions.add(revision);
             return CompletableFuture.completedFuture(null);
@@ -842,7 +930,7 @@ class VoicePlayerManagerPermissionTest {
         List<Boolean> allowedStates = new ArrayList<>();
         List<Long> revisions = new ArrayList<>();
         List<CompletableFuture<Void>> responses = new ArrayList<>();
-        VoiceAccessProvider accessProvider = (uuid, serverId, room, allowed, revision, operationId) -> {
+        VoiceAccessProvider accessProvider = (uuid, serverId, room, allowed, revision, operationId, reason) -> {
             allowedStates.add(allowed);
             revisions.add(revision);
             if (allowed) return CompletableFuture.completedFuture(null);
@@ -899,7 +987,7 @@ class VoicePlayerManagerPermissionTest {
 
         List<Boolean> allowedStates = new ArrayList<>();
         List<CompletableFuture<Void>> responses = new ArrayList<>();
-        VoiceAccessProvider accessProvider = (uuid, serverId, room, allowed, revision, operationId) -> {
+        VoiceAccessProvider accessProvider = (uuid, serverId, room, allowed, revision, operationId, reason) -> {
             allowedStates.add(allowed);
             CompletableFuture<Void> response = new CompletableFuture<>();
             responses.add(response);

@@ -5,6 +5,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockbukkit.mockbukkit.MockBukkit;
 import org.mockbukkit.mockbukkit.ServerMock;
+import org.mockbukkit.mockbukkit.entity.PlayerMock;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -44,6 +45,16 @@ class McraftVoiceChatPluginIntegrationTest {
     }
 
 
+    @Test
+    void restrictsVoiceStatusDiagnosticsToOperators() {
+        PlayerMock player = server.addPlayer("StatusViewer");
+        assertFalse(player.hasPermission("mcraftvoice.status"));
+
+        assertTrue(server.dispatchCommand(player, "mcraftvoice status"));
+        var message = player.nextComponentMessage();
+        assertNotNull(message);
+        assertTrue(message.toString().contains("não tem permissão"));
+    }
     @Test
     void disablesPluginWhenConfiguredAccessControlEndpointIsInvalid() {
         plugin.getConfig().set("voice-chat.token-provider.endpoint", "https://token.example/session");

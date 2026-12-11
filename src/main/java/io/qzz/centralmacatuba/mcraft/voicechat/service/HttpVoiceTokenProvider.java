@@ -21,6 +21,8 @@ import java.util.concurrent.CompletionException;
 public final class HttpVoiceTokenProvider implements VoiceTokenProvider {
     private static final int MAX_RESPONSE_BYTES = 64 * 1024;
     private static final long NBF_CLOCK_SKEW_SECONDS = 60L;
+    private static final java.util.Set<String> ALLOWED_VIDEO_GRANT_FIELDS = java.util.Set.of(
+            "room", "roomJoin", "canPublish", "canSubscribe", "canPublishSources");
     private final URI endpoint;
     private final String bearerToken;
     private final HttpClient client;
@@ -67,6 +69,12 @@ public final class HttpVoiceTokenProvider implements VoiceTokenProvider {
         HttpClient.Builder builder = HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NEVER);
         if (timeout != null && !timeout.isZero() && !timeout.isNegative()) builder.connectTimeout(timeout);
         return builder.build();
+    }
+
+    @Override
+    public void close() {
+        // The manager invalidates pending token deliveries during shutdown; do not block server shutdown.
+        client.shutdownNow();
     }
 
     @Override
@@ -175,6 +183,7 @@ public final class HttpVoiceTokenProvider implements VoiceTokenProvider {
             throw new IllegalStateException("LiveKit token is missing video grants.");
         }
         JsonObject video = claims.getAsJsonObject("video");
+        validateVideoGrantFields(video);
         if (!expectedRoom.equals(requiredString(video, "room"))) {
             throw new IllegalStateException("LiveKit token is restricted to an unexpected room.");
         }
@@ -198,6 +207,27 @@ public final class HttpVoiceTokenProvider implements VoiceTokenProvider {
         if (expiresAt <= now || expiresAt <= notBefore
                 || expiresAt - notBefore > maxLifetime.toSeconds()) {
             throw new IllegalStateException("LiveKit token is expired or exceeds the configured lifetime.");
+        }
+    }
+
+    /**
+     * The plugin only needs room participation, audio publishing, and audio subscriptions.
+     * Reject unknown/future grants rather than accidentally forwarding administrative or
+     * data-publishing privileges to a browser client.
+     */
+    private static void validateVideoGrantFields(JsonObject video) {
+        for (String field : video.keySet()) {
+            if (!ALLOWED_VIDEO_GRANT_FIELDS.contains(field)) {
+                throw new IllegalStateException("LiveKit token contains an unsupported video grant: " + field);
+            }
+        }
+        if (video.has("canPublishSources")) {
+            var sources = video.get("canPublishSources");
+            if (!sources.isJsonArray() || sources.getAsJsonArray().size() != 1
+                    || !sources.getAsJsonArray().get(0).isJsonPrimitive()
+                    || !"microphone".equals(sources.getAsJsonArray().get(0).getAsString())) {
+                throw new IllegalStateException("LiveKit token may publish microphone audio only.");
+            }
         }
     }
 

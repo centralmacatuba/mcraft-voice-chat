@@ -64,6 +64,12 @@ public final class HttpVoiceModerationProvider implements VoiceModerationProvide
     }
 
     @Override
+    public void close() {
+        // Durable access/moderation outboxes are persisted before dispatch; do not block server shutdown.
+        client.shutdownNow();
+    }
+
+    @Override
     public CompletableFuture<Void> setMuted(UUID playerUuid, String serverId, String room, boolean muted,
                                             long revision, UUID operationId) {
         if (playerUuid == null || revision < 1 || operationId == null
@@ -86,8 +92,9 @@ public final class HttpVoiceModerationProvider implements VoiceModerationProvide
                 .POST(HttpRequest.BodyPublishers.ofString(body.toString())).build();
         return client.sendAsync(request, cancelUnusedResponseBody()).thenApply(response -> {
             if (response.statusCode() < 200 || response.statusCode() >= 300) {
-                throw new CompletionException(new IllegalStateException(
-                        "Voice moderation backend returned HTTP " + response.statusCode()));
+                throw new CompletionException(new VoiceBackendHttpException(
+                        "Voice moderation backend returned HTTP " + response.statusCode(),
+                        response.statusCode()));
             }
             return null;
         });

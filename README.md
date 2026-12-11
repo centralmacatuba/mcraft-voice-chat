@@ -101,7 +101,7 @@ Runtime revisions, scoped mute mirrors, remote-access recovery markers, and pend
 
 All configured backend endpoints must use HTTPS. The LiveKit URL returned to clients must use `wss://`. Insecure `ws://` is rejected by default; it can be enabled only through the explicit `voice-chat.token-provider.allow-insecure-loopback: true` setting, and only for loopback hosts during local testing. Keep this setting `false` in production.
 
-The optional access-control endpoint must implement the source-specific, revisioned contract in `docs/backend-contract.md`. When configured, the plugin synchronizes `mcraftvoice.use` before requesting a token and sends a durable deny when permission is revoked or the player quits. The backend must serialize admission changes with token issuance and must not let this permission source override independent moderation/administrative denies. Permission checks run independently of proximity updates; the default is 20 ticks (1 second), clamped to 1..200 ticks. Without this endpoint, only local/pending state is invalidated and remote participant disconnection is not guaranteed.
+The optional access-control endpoint must implement the source-specific, revisioned contract in `docs/backend-contract.md`. When configured, the plugin synchronizes `mcraftvoice.use` before requesting a token and sends a durable deny when permission is revoked, the player quits, or the client disables voice (`client_disabled`). The backend must serialize admission changes with token issuance and must not let this permission source override independent moderation/administrative denies. Permission checks run independently of proximity updates; the default is 20 ticks (1 second), clamped to 1..200 ticks. Without this endpoint, only local/pending state is invalidated and remote participant disconnection is not guaranteed.
 
 If the moderation endpoint is not configured, moderation commands remain unavailable. This is intentional: a client-side `forceMuted` hint is not an enforcement boundary.
 
@@ -114,9 +114,9 @@ If the moderation endpoint is not configured, moderation commands remain unavail
 
 Offline moderation resolves players from Paper's cached offline-player identities. A player must have joined the server at least once; arbitrary unknown names are not resolved through a blocking network lookup.
 
-Permissions: `mcraftvoice.use` (default everyone) and `mcraftvoice.moderate` (default operators).
+Permissions: `mcraftvoice.use` (default everyone), `mcraftvoice.moderate` (default operators), and `mcraftvoice.status` (default operators; protects diagnostic status output).
 
-Revoking `mcraftvoice.use` causes the plugin to invalidate local active/pending session state on the next permission poll and, when the access-control endpoint is configured, send a revisioned remote admission denial on permission loss and player quit. The current upstream plugin-message protocol has no server-to-client disable action. Remote disconnection and prevention of token refresh/reconnect therefore depend on the backend implementing the documented access-control contract; without that endpoint, only local cleanup is guaranteed.
+Revoking `mcraftvoice.use` causes the plugin to invalidate local active/pending session state on the next permission poll and, when the access-control endpoint is configured, send a revisioned remote admission denial on permission loss, player quit, and client disable/channel unregister. The current upstream plugin-message protocol has no server-to-client disable action. Remote disconnection and prevention of token refresh/reconnect therefore depend on the backend implementing the documented access-control contract; without that endpoint, only local cleanup is guaranteed.
 
 ## Build and release
 
