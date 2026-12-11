@@ -57,7 +57,14 @@ jobs:
       - name: Verify GitHub Dependency Graph plugin with strict checksums
         run: ./gradlew --no-daemon -PdependencyGraphAudit resolveDependencyGraphPlugin
       - name: Run tests and build plugin
-        run: ./gradlew --no-daemon --warning-mode all clean test build
+        run: ./gradlew --no-daemon --warning-mode all clean test build jacocoTestReport
+      - name: Upload coverage to Coveralls
+        uses: coverallsapp/github-action@8d6379e14d29928660c4ba802d8e85393440b329 # v2.3.8
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          file: build/reports/jacoco/test/jacocoTestReport.xml
+          format: jacoco
+          fail-on-error: false
       - name: Verify distributable JAR contents
         shell: bash
         run: |
