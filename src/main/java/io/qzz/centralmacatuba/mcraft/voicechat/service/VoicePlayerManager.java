@@ -162,6 +162,18 @@ public final class VoicePlayerManager implements PluginMessageListener, Listener
         }
     }
 
+    private static void validateMuteMirror(String mutePath, Set<String> mutedPlayers) {
+        for (String value : mutedPlayers) {
+            try {
+                UUID.fromString(value);
+            } catch (IllegalArgumentException exception) {
+                throw new IllegalStateException(
+                        "Corrupt persisted mute mirror at " + mutePath + "; refusing to rewrite it.",
+                        exception);
+            }
+        }
+    }
+
     private void validateMutedPlayers() {
         // The persisted mute mirror is deny-only policy: an invalid entry must
         // refuse startup (preserving state.yml) instead of silently unmuting.
@@ -771,15 +783,7 @@ public final class VoicePlayerManager implements PluginMessageListener, Listener
                 "operation-id", operationId.toString()));
         if (muted) {
             Set<String> mutedPlayers = new HashSet<>(stateConfig.getStringList(mutePath));
-        for (String value : mutedPlayers) {
-            try {
-                UUID.fromString(value);
-            } catch (IllegalArgumentException exception) {
-                throw new IllegalStateException(
-                        "Corrupt persisted mute mirror at " + mutePath + "; refusing to rewrite it.",
-                        exception);
-            }
-        }
+            validateMuteMirror(mutePath, mutedPlayers);
             mutedPlayers.add(playerId.toString());
             stateConfig.set(mutePath, mutedPlayers.stream().sorted().toList());
         }
@@ -821,6 +825,7 @@ public final class VoicePlayerManager implements PluginMessageListener, Listener
         Object previousMuteMirror = stateConfig.get(mutePath);
         Map<String, Object> previousOperation = snapshotSection(operationPath);
         Set<String> mutedPlayers = new HashSet<>(stateConfig.getStringList(mutePath));
+        validateMuteMirror(mutePath, mutedPlayers);
         if (operation.muted()) mutedPlayers.add(operation.playerId().toString());
         else mutedPlayers.remove(operation.playerId().toString());
         stateConfig.set(mutePath, mutedPlayers.stream().sorted().toList());

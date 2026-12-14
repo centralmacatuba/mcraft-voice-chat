@@ -48,8 +48,10 @@ public class McraftVoiceChatPlugin extends JavaPlugin {
         int timeoutSeconds = boundedInt("voice-chat.token-provider.request-timeout-seconds", 10, 1, 60);
         // Renamed from max-token-lifetime-seconds: the value is a JWT lifetime in
         // seconds, not a credential. The deprecated key remains a fallback.
+        // ignoreDefault: the bundled default must not shadow an operator's
+        // deprecated-key value in an existing config.yml.
         long maxTokenLifetimeSeconds = getConfig().contains(
-                "voice-chat.token-provider.max-lifetime-seconds")
+                "voice-chat.token-provider.max-lifetime-seconds", true)
                 ? boundedLong("voice-chat.token-provider.max-lifetime-seconds", 600, 60, 600)
                 : boundedLong("voice-chat.token-provider.max-token-lifetime-seconds", 600, 60, 600);
 
