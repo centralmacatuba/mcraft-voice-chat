@@ -215,14 +215,14 @@ public final class VoicePlayerManager implements PluginMessageListener, Listener
         Object raw = stateConfig.get(path);
         if (raw == null) return;
         if (!(raw instanceof List<?> values)) throw new IllegalStateException(
-                Corrupt voice recovery state at " + path + "; refusing startup.");
+                "Corrupt voice recovery state at " + path + "; refusing startup.");
         for (Object value : values) {
             if (!(value instanceof String serialized)) throw new IllegalStateException(
-                    Corrupt voice recovery state at " + path + "; refusing startup.");
+                    "Corrupt voice recovery state at " + path + "; refusing startup.");
             try { UUID.fromString(serialized); }
             catch (IllegalArgumentException exception) {
                 throw new IllegalStateException(
-                        Corrupt voice recovery state at " + path + "; refusing startup.", exception);
+                        "Corrupt voice recovery state at " + path + "; refusing startup.", exception);
             }
         }
     }
