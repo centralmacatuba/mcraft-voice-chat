@@ -79,7 +79,7 @@ class HttpVoiceAccessProviderTest {
 
     @Test
     void classifiesPermanentAndTransientHttpFailuresForRetryPolicy() {
-        for (int status : new int[]{400, 401, 403, 404, 409}) {
+        for (int status : new int[]{100, 302, 400, 401, 403, 404, 409, 600}) {
             StubHttpClient client = new StubHttpClient(status, null);
             HttpVoiceAccessProvider provider = new HttpVoiceAccessProvider(
                     URI.create("https://backend.example/access"), "secret", Duration.ofSeconds(2), client);

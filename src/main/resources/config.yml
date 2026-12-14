@@ -5,7 +5,9 @@ voice-chat:
     # Environment-variable name only; never place the bearer credential in this YAML file.
     bearer-token-env: "MCRAFT_VOICE_BACKEND_TOKEN" # pragma: allowlist secret
     request-timeout-seconds: 10
-    max-token-lifetime-seconds: 600
+    # Maximum JWT lifetime in seconds (a duration, not a credential).
+    # The deprecated max-token-lifetime-seconds key is still accepted as a fallback.
+    max-lifetime-seconds: 600
     # Explicit local testing opt-in only; production should always use WSS.
     allow-insecure-loopback: false
   session:

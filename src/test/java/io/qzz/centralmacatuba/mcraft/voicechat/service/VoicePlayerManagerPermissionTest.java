@@ -888,6 +888,38 @@ class VoicePlayerManagerPermissionTest {
     }
 
     @Test
+    void refusesToStartWhenPersistedMutedPlayerUuidIsInvalid() throws Exception {
+        YamlConfiguration state = new YamlConfiguration();
+        state.set(scopedMutedPlayersPath(plugin.getServerId(), plugin.getRoomName()),
+                List.of("not-a-uuid"));
+        File stateFile = new File(plugin.getDataFolder(), "state.yml");
+        state.save(stateFile);
+        String persisted = Files.readString(stateFile.toPath());
+
+        assertThrows(IllegalStateException.class, () -> new VoicePlayerManager(plugin,
+                (uuid, username, serverId, room, forceMuted) -> CompletableFuture.completedFuture(credentials())));
+        assertEquals(persisted, Files.readString(stateFile.toPath()),
+                "A corrupt mute mirror must be preserved for operator recovery, never silently dropped.");
+    }
+
+    @Test
+    void refusesToStartWhenAnotherScopeMutedPlayerUuidIsInvalid() throws Exception {
+        YamlConfiguration state = new YamlConfiguration();
+        state.set(scopedMutedPlayersPath("other-server", "other-room"), List.of("not-a-uuid"));
+        state.save(new File(plugin.getDataFolder(), "state.yml"));
+
+        assertThrows(IllegalStateException.class, () -> new VoicePlayerManager(plugin,
+                (uuid, username, serverId, room, forceMuted) -> CompletableFuture.completedFuture(credentials())));
+    }
+
+    private static String scopedMutedPlayersPath(String serverId, String room) {
+        String scope = serverId.length() + ":" + serverId + room;
+        String encoded = Base64.getUrlEncoder().withoutPadding()
+                .encodeToString(scope.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        return "voice-chat.moderation.scopes." + encoded + ".muted-players";
+    }
+
+    @Test
     void keepsNewGrantBlockedUntilRecoveredDenialRetrySucceeds() throws Exception {
         Player player = addVoicePlayer();
         UUID playerId = player.getUniqueId();

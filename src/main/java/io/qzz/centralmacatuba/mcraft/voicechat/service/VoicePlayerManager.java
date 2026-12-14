@@ -122,11 +122,7 @@ public final class VoicePlayerManager implements PluginMessageListener, Listener
         migrateLegacyState();
         validatePersistedState();
         for (String value : stateConfig.getStringList(scopedMutedPlayersPath())) {
-            try {
-                forceMuted.add(UUID.fromString(value));
-            } catch (IllegalArgumentException exception) {
-                plugin.getLogger().warning("Ignoring invalid UUID in voice-chat.moderation.muted-players.");
-            }
+            forceMuted.add(UUID.fromString(value));
         }
     }
 
@@ -137,8 +133,13 @@ public final class VoicePlayerManager implements PluginMessageListener, Listener
         validateAccessMarkerList(PENDING_DENIAL_SCOPES_PATH);
         validateUuidList(LEGACY_REMOTE_ALLOWED_PLAYERS_PATH);
         validateUuidList(LEGACY_PENDING_DENIALS_PATH);
+        validateMutedPlayers();
         var operations = stateConfig.getConfigurationSection(PENDING_MODERATION_OPERATIONS_PATH);
-        if (operations == null) return;
+        if (operations == null) {
+            if (stateConfig.contains(PENDING_MODERATION_OPERATIONS_PATH)) throw new IllegalStateException(
+                    "Corrupt pending moderation state; refusing startup and preserving state.yml.");
+            return;
+        }
         for (String key : operations.getKeys(false)) {
             var operation = operations.getConfigurationSection(key);
             if (operation == null) throw new IllegalStateException(
@@ -158,6 +159,22 @@ public final class VoicePlayerManager implements PluginMessageListener, Listener
                 throw new IllegalStateException(
                         "Corrupt pending moderation state; refusing startup and preserving state.yml.", exception);
             }
+        }
+    }
+
+    private void validateMutedPlayers() {
+        // The persisted mute mirror is deny-only policy: an invalid entry must
+        // refuse startup (preserving state.yml) instead of silently unmuting.
+        validateUuidList(scopedMutedPlayersPath());
+        var scopes = stateConfig.getConfigurationSection("voice-chat.moderation.scopes");
+        if (scopes == null) {
+            if (stateConfig.contains("voice-chat.moderation.scopes")) throw new IllegalStateException(
+                    "Corrupt voice moderation scope state; refusing startup and preserving state.yml.");
+            return;
+        }
+        for (String scope : scopes.getKeys(false)) {
+            String path = "voice-chat.moderation.scopes." + scope + ".muted-players";
+            if (stateConfig.contains(path)) validateUuidList(path);
         }
     }
 
@@ -198,14 +215,14 @@ public final class VoicePlayerManager implements PluginMessageListener, Listener
         Object raw = stateConfig.get(path);
         if (raw == null) return;
         if (!(raw instanceof List<?> values)) throw new IllegalStateException(
-                "Corrupt legacy voice recovery state at " + path + "; refusing startup.");
+                Corrupt voice recovery state at " + path + "; refusing startup.");
         for (Object value : values) {
             if (!(value instanceof String serialized)) throw new IllegalStateException(
-                    "Corrupt legacy voice recovery state at " + path + "; refusing startup.");
+                    Corrupt voice recovery state at " + path + "; refusing startup.");
             try { UUID.fromString(serialized); }
             catch (IllegalArgumentException exception) {
                 throw new IllegalStateException(
-                        "Corrupt legacy voice recovery state at " + path + "; refusing startup.", exception);
+                        Corrupt voice recovery state at " + path + "; refusing startup.", exception);
             }
         }
     }
@@ -754,6 +771,15 @@ public final class VoicePlayerManager implements PluginMessageListener, Listener
                 "operation-id", operationId.toString()));
         if (muted) {
             Set<String> mutedPlayers = new HashSet<>(stateConfig.getStringList(mutePath));
+        for (String value : mutedPlayers) {
+            try {
+                UUID.fromString(value);
+            } catch (IllegalArgumentException exception) {
+                throw new IllegalStateException(
+                        "Corrupt persisted mute mirror at " + mutePath + "; refusing to rewrite it.",
+                        exception);
+            }
+        }
             mutedPlayers.add(playerId.toString());
             stateConfig.set(mutePath, mutedPlayers.stream().sorted().toList());
         }
@@ -809,13 +835,7 @@ public final class VoicePlayerManager implements PluginMessageListener, Listener
 
         if (isCurrentModerationScope(operation.serverId(), operation.room())) {
             forceMuted.clear();
-            for (String value : mutedPlayers) {
-                try {
-                    forceMuted.add(UUID.fromString(value));
-                } catch (IllegalArgumentException ignored) {
-                    // Invalid legacy values are ignored by the startup loader as well.
-                }
-            }
+            for (String value : mutedPlayers) forceMuted.add(UUID.fromString(value));
             lastNearbyPayloads.clear();
         }
         moderationRetryAttempts.remove(moderationScopeKey(

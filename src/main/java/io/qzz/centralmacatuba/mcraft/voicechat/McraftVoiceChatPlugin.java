@@ -46,8 +46,12 @@ public class McraftVoiceChatPlugin extends JavaPlugin {
                 "voice-chat.token-provider.bearer-token-env", "MCRAFT_VOICE_BACKEND_TOKEN");
         String backendToken = System.getenv(tokenEnvironmentVariable);
         int timeoutSeconds = boundedInt("voice-chat.token-provider.request-timeout-seconds", 10, 1, 60);
-        long maxTokenLifetimeSeconds = boundedLong(
-                "voice-chat.token-provider.max-token-lifetime-seconds", 600, 60, 600);
+        // Renamed from max-token-lifetime-seconds: the value is a JWT lifetime in
+        // seconds, not a credential. The deprecated key remains a fallback.
+        long maxTokenLifetimeSeconds = getConfig().contains(
+                "voice-chat.token-provider.max-lifetime-seconds")
+                ? boundedLong("voice-chat.token-provider.max-lifetime-seconds", 600, 60, 600)
+                : boundedLong("voice-chat.token-provider.max-token-lifetime-seconds", 600, 60, 600);
 
         // Initialize remote access recovery before checking whether token provisioning is usable.
         // A broken/disabled voice-token service must not prevent persisted remote grants from being revoked.

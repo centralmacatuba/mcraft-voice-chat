@@ -14,7 +14,8 @@ final class VoiceBackendHttpException extends IllegalStateException {
     }
 
     boolean isRetryable() {
-        return statusCode == 408 || statusCode == 425 || statusCode == 429 || statusCode >= 500;
+        return statusCode == 408 || statusCode == 425 || statusCode == 429
+                || (statusCode >= 500 && statusCode <= 599);
     }
 
     static boolean isRetryable(Throwable failure) {

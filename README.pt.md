@@ -81,7 +81,7 @@ voice-chat:
     endpoint: "https://backend.example/v1/voice/token"
     bearer-token-env: "MCRAFT_VOICE_BACKEND_TOKEN"
     request-timeout-seconds: 10
-    max-token-lifetime-seconds: 600
+    max-lifetime-seconds: 600
     allow-insecure-loopback: false
   session:
     server-id: "meu-servidor"
