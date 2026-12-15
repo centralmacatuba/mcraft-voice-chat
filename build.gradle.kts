@@ -108,7 +108,7 @@ dependencies {
     testImplementation("com.google.code.gson:gson:2.15.0")
     testImplementation("org.junit.jupiter:junit-jupiter:5.12.2")
     testImplementation("org.mockbukkit.mockbukkit:mockbukkit-v1.21:4.116.3")
-    testRuntimeOnly("org.junit.platform:junit-platform-launcher:1.12.2")
+    testRuntimeOnly("org.junit.platform:junit-platform-launcher:6.1.3")
 
     constraints {
         // Paper currently brings Guava transitively; keep every resolved classpath on a patched release.
