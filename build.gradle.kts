@@ -120,10 +120,10 @@ dependencies {
         }
 
         // Keep vulnerable transitive dependencies from Paper/MockBukkit on patched releases.
-        compileOnly("org.codehaus.plexus:plexus-utils:3.6.1") {
+        compileOnly("org.codehaus.plexus:plexus-utils:4.3.0") {
             because("Fixes CVE-2025-67030 in the resolved Paper compile dependency graph.")
         }
-        testImplementation("org.codehaus.plexus:plexus-utils:3.6.1") {
+        testImplementation("org.codehaus.plexus:plexus-utils:4.3.0") {
             because("Fixes CVE-2025-67030 in the resolved Paper/MockBukkit test dependency graph.")
         }
         compileOnly("org.apache.commons:commons-lang3:3.18.0") {
@@ -189,7 +189,7 @@ tasks.register("verifySecurityDependencyResolution") {
     description = "Ensures known vulnerable transitive dependencies resolve to reviewed patched versions."
     doLast {
         val expected = mapOf(
-            "org.codehaus.plexus:plexus-utils" to "3.6.1",
+            "org.codehaus.plexus:plexus-utils" to "4.3.0",
             "org.apache.commons:commons-lang3" to "3.18.0",
             "org.apache.logging.log4j:log4j-api" to "2.25.5",
         )
