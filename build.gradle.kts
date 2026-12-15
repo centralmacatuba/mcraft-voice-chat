@@ -102,10 +102,10 @@ repositories {
 dependencies {
     compileOnly("io.papermc.paper:paper-api:1.21.11-R0.1-SNAPSHOT")
     // Paper provides Gson at runtime; compileOnly avoids bundling a conflicting copy in the plugin JAR.
-    compileOnly("com.google.code.gson:gson:2.13.2")
+    compileOnly("com.google.code.gson:gson:2.15.0")
 
     testImplementation("io.papermc.paper:paper-api:1.21.11-R0.1-SNAPSHOT")
-    testImplementation("com.google.code.gson:gson:2.13.2")
+    testImplementation("com.google.code.gson:gson:2.15.0")
     testImplementation("org.junit.jupiter:junit-jupiter:5.12.2")
     testImplementation("org.mockbukkit.mockbukkit:mockbukkit-v1.21:4.116.3")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher:1.12.2")
@@ -126,16 +126,16 @@ dependencies {
         testImplementation("org.codehaus.plexus:plexus-utils:3.6.1") {
             because("Fixes CVE-2025-67030 in the resolved Paper/MockBukkit test dependency graph.")
         }
-        compileOnly("org.apache.commons:commons-lang3:3.18.0") {
+        compileOnly("org.apache.commons:commons-lang3:3.22.0") {
             because("Fixes CVE-2025-48924 in the resolved compile dependency graph.")
         }
-        testImplementation("org.apache.commons:commons-lang3:3.18.0") {
+        testImplementation("org.apache.commons:commons-lang3:3.22.0") {
             because("Fixes CVE-2025-48924 in the resolved test dependency graph.")
         }
-        compileOnly("org.apache.logging.log4j:log4j-api:2.25.5") {
+        compileOnly("org.apache.logging.log4j:log4j-api:2.26.1") {
             because("Fixes CVE-2026-49844 in Apache Log4j API.")
         }
-        testImplementation("org.apache.logging.log4j:log4j-api:2.25.5") {
+        testImplementation("org.apache.logging.log4j:log4j-api:2.26.1") {
             because("Keep the resolved test dependency graph on the patched Log4j API release.")
         }
     }
@@ -190,8 +190,8 @@ tasks.register("verifySecurityDependencyResolution") {
     doLast {
         val expected = mapOf(
             "org.codehaus.plexus:plexus-utils" to "3.6.1",
-            "org.apache.commons:commons-lang3" to "3.18.0",
-            "org.apache.logging.log4j:log4j-api" to "2.25.5",
+            "org.apache.commons:commons-lang3" to "3.22.0",
+            "org.apache.logging.log4j:log4j-api" to "2.26.1",
         )
         val configurationsToCheck = listOf(
             configurations.compileClasspath.get(),
