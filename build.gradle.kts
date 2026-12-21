@@ -6,7 +6,7 @@ buildscript {
             gradlePluginPortal()
         }
         dependencies {
-            classpath("org.owasp:dependency-check-gradle:12.2.2")
+            classpath("org.owasp:dependency-check-gradle:13.1.0")
         }
     }
 }
