@@ -100,11 +100,11 @@ repositories {
 }
 
 dependencies {
-    compileOnly("io.papermc.paper:paper-api:1.21.11-R0.1-SNAPSHOT")
+    compileOnly("io.papermc.paper:paper-api:26.3.build.277-stable")
     // Paper provides Gson at runtime; compileOnly avoids bundling a conflicting copy in the plugin JAR.
     compileOnly("com.google.code.gson:gson:2.15.0")
 
-    testImplementation("io.papermc.paper:paper-api:1.21.11-R0.1-SNAPSHOT")
+    testImplementation("io.papermc.paper:paper-api:26.3.build.277-stable")
     testImplementation("com.google.code.gson:gson:2.15.0")
     testImplementation("org.junit.jupiter:junit-jupiter:5.12.2")
     testImplementation("org.mockbukkit.mockbukkit:mockbukkit-v1.21:4.116.3")
