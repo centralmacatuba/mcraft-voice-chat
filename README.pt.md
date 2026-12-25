@@ -8,7 +8,15 @@ Este é um projeto independente, sem vínculo ou endosso da Prefeitura Municipal
 
 O plugin foi projetado para servidores Minecraft independentes. A infraestrutura, as credenciais, os nomes das salas e as políticas de moderação específicas de cada servidor pertencem à instalação, não a este repositório.
 
-> **Estado do projeto:** implementação inicial para Paper com emissão de tokens, atualização de proximidade e contrato de integração HTTP para moderação. A compatibilidade ponta a ponta com o cliente upstream e uma implantação LiveKit real ainda precisam ser testadas.
+> **Estado do projeto:** pré-lançamento experimental (`0.1.0`). Áudio WebRTC bidirecional real e proximidade completa (supressão fora do `hearingRange` e restauração de RTP no retorno) foram validados ponta a ponta em Paper 1.21.11 com o Minecraft Web Client upstream (`zardoy/minecraft-web-client` em `a781948`, `customChannels: true`) e LiveKit self-hosted v1.14.0; veja as evidências registradas na [issue #7](https://github.com/centralmacatuba/mcraft-voice-chat/issues/7). Ainda não é uma versão aprovada para produção.
+
+### Limitações conhecidas do pré-lançamento experimental
+
+- Ainda não validados com áudio ativo: mute/unmute em faixa ativa, revogação de permissão e regrant com restauração de RTP, reconexão com retomada de áudio, descarte de token pendente após desconexão ou perda de permissão, jogador sem `mcraftvoice.use` na stack integrada e isolamento entre mundos. O LiveKit Cloud não foi testado; apenas o LiveKit self-hosted v1.14.0.
+- O plugin sozinho não é utilizável: o operador precisa executar um backend confiável que implemente o [contrato do backend](docs/backend-contract.pt-BR.md) (emissão de tokens, moderação e controle de acesso), além de uma implantação LiveKit. Este repositório não fornece backend hospedado.
+- Privacidade: todos os participantes de voz compartilham uma única sala LiveKit com `canSubscribe=true`. A proximidade controla o que o cliente assina; não é uma fronteira de privacidade contra um cliente modificado.
+- Desempenho: saudável até 50 sessões de voz simultâneas na VM de teste; nenhuma alegação de suporte a 100/200 sessões (veja a [issue #8](https://github.com/centralmacatuba/mcraft-voice-chat/issues/8)).
+- `mcraftvoice.use` tem como padrão todos os jogadores (`default: true`); restrinja na sua configuração de permissões se isso não for o desejado.
 
 ## Arquitetura
 

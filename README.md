@@ -8,7 +8,15 @@ This is an independent project and is not affiliated with or endorsed by the Pre
 
 The plugin is intended for independent Minecraft servers. Server-specific infrastructure, credentials, room names, and moderation policies belong in each server installation, not in this repository.
 
-> **Project status:** Initial Paper implementation with token provisioning, proximity updates, and an HTTP moderation integration contract. Live compatibility with the upstream client and a real LiveKit deployment still requires end-to-end testing.
+> **Project status:** Experimental pre-release (`0.1.0`). Real bidirectional WebRTC audio and complete proximity behavior (suppression outside `hearingRange` and RTP restoration on return) have been validated end to end on Paper 1.21.11 with the upstream Minecraft Web Client (`zardoy/minecraft-web-client` at `a781948`, `customChannels: true`) and self-hosted LiveKit v1.14.0; see the evidence recorded in [issue #7](https://github.com/centralmacatuba/mcraft-voice-chat/issues/7). This is not yet a production-approved release.
+
+### Known limitations of the experimental pre-release
+
+- Not yet validated with live audio: mute/unmute on an active track, permission revocation and regrant with RTP restoration, reconnection with audio resumption, pending-token discard after disconnect or permission loss, a player without `mcraftvoice.use` in the integrated stack, and world isolation. LiveKit Cloud has not been tested; only self-hosted LiveKit v1.14.0 has.
+- The plugin alone is not usable: the operator must run a trusted backend implementing the [backend contract](docs/backend-contract.md) (token issuance, moderation, and access control) plus a LiveKit deployment. No hosted backend is provided by this repository.
+- Privacy: all voice participants share a single LiveKit room with `canSubscribe=true`. Proximity controls what the client subscribes to; it is not a privacy boundary against a modified client.
+- Performance: healthy up to 50 concurrent voice sessions on the test VM; no support claim is made for 100/200 sessions (see [issue #8](https://github.com/centralmacatuba/mcraft-voice-chat/issues/8)).
+- `mcraftvoice.use` defaults to everyone (`default: true`); restrict it in your permissions setup if that is not intended.
 
 ## Architecture
 
