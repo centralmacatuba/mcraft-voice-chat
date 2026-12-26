@@ -1,4 +1,10 @@
-# Mcraft Voice Chat
+# Mcraft: Voice Chat
+
+[![CI](https://github.com/centralmacatuba/mcraft-voice-chat/actions/workflows/ci.yml/badge.svg?branch=principal)](https://github.com/centralmacatuba/mcraft-voice-chat/actions/workflows/ci.yml)
+[![Versão](https://img.shields.io/github/v/release/centralmacatuba/mcraft-voice-chat?include_prereleases&label=vers%C3%A3o)](https://github.com/centralmacatuba/mcraft-voice-chat/releases)
+[![Licença: MIT](https://img.shields.io/github/license/centralmacatuba/mcraft-voice-chat?label=licen%C3%A7a)](LICENSE)
+[![Paper 1.21.11](https://img.shields.io/badge/Paper-1.21.11-blue)](https://papermc.io)
+[![Java 21](https://img.shields.io/badge/Java-21-orange)](https://adoptium.net)
 
 Plugin público e reutilizável para Paper, desenvolvido pelo **Desenvolvedor EE (DevEE)** como parte do projeto independente [Central Macatuba](https://github.com/centralmacatuba). Implementa o protocolo `minecraft-web-client:voice-chat` e conecta jogadores do Minecraft ao LiveKit.
 
@@ -24,7 +30,7 @@ O plugin foi projetado para servidores Minecraft independentes. A infraestrutura
 Minecraft Web Client
   | minecraft-web-client:voice-chat (somente controle/configuração)
   v
-Servidor Paper + Mcraft Voice Chat
+Servidor Paper + Mcraft: Voice Chat
   | requisições HTTPS de token e moderação
   v
 Backend confiável de voz
