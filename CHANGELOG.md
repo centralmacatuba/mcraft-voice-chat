@@ -4,6 +4,15 @@ Notable changes to Mcraft Voice Chat are documented here.
 
 The format is based on Keep a Changelog and the project follows Semantic Versioning.
 
+## [0.1.1](https://github.com/centralmacatuba/mcraft-voice-chat/compare/v0.1.0...v0.1.1) (2026-12-26)
+
+
+### Bug Fixes
+
+* **ci:** authenticate Hangar lookup and add Hangar-only recovery dispatch ([b8fe118](https://github.com/centralmacatuba/mcraft-voice-chat/commit/b8fe118d2faec57c3673d411a97bb9d4a86daf39))
+* **ci:** disable Actions cache in publish workflow ([f752c06](https://github.com/centralmacatuba/mcraft-voice-chat/commit/f752c06b16d3441c08807cc64cfaae7a35b8ed2f))
+* **ci:** trim Hangar token and surface authentication error ([36cefcb](https://github.com/centralmacatuba/mcraft-voice-chat/commit/36cefcb6a5c38678ab84c1a6ebb5180c0535e9fb))
+
 ## 0.1.0 (2026-12-26)
 
 
