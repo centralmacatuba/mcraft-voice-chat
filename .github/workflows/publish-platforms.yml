@@ -4,6 +4,16 @@ on:
   release:
     types:
       - published
+  # Manual recovery for a partial platform publication (for example the
+  # first Hangar upload of a project hidden until its first version).
+  # Dispatch runs publish only to Hangar; Modrinth is skipped so an already
+  # published Modrinth version is never duplicated.
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: Existing release tag to recover on Hangar (for example v0.1.0)
+        required: true
+        type: string
 
 permissions:
   contents: read
@@ -12,13 +22,13 @@ permissions:
 # concurrency group, so a shared stable group could let an older event replace
 # the newest release's pending run. Per-tag groups preserve every release event.
 concurrency:
-  group: publish-platforms-${{ github.event.release.tag_name || github.run_id }}
+  group: publish-platforms-${{ inputs.release_tag || github.event.release.tag_name || github.run_id }}
   cancel-in-progress: false
 
 jobs:
   validate:
     name: Validate release and publishing configuration
-    if: github.event.release.prerelease == false
+    if: github.event_name == 'workflow_dispatch' || github.event.release.prerelease == false
     runs-on: ubuntu-latest
     timeout-minutes: 15
     outputs:
@@ -58,9 +68,10 @@ jobs:
         id: release
         env:
           GH_TOKEN: ${{ github.token }}
-          RELEASE_TAG: ${{ github.event.release.tag_name }}
+          RELEASE_TAG: ${{ inputs.release_tag || github.event.release.tag_name }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
           RUN_ATTEMPT: ${{ github.run_attempt }}
+          EVENT_NAME: ${{ github.event_name }}
         shell: bash
         run: |
           set -euo pipefail
@@ -74,8 +85,15 @@ jobs:
             echo "::error::GitHub Releases API request failed while loading $RELEASE_TAG."
             exit 1
           }
-          if [[ "$(jq -r '.draft or .prerelease' <<< "$release_json")" == "true" ]]; then
-            echo "::error::Draft and prerelease releases cannot be published to stable platform channels."
+          if [[ "$(jq -r '.draft' <<< "$release_json")" == "true" ]]; then
+            echo "::error::Draft releases cannot be published to stable platform channels."
+            exit 1
+          fi
+          # A release event for a prerelease never reaches this job; a manual
+          # recovery dispatch may target a release that was marked prerelease
+          # after a partial platform publication already started.
+          if [[ "$EVENT_NAME" != "workflow_dispatch" && "$(jq -r '.prerelease' <<< "$release_json")" == "true" ]]; then
+            echo "::error::Prerelease releases cannot be published to stable platform channels."
             exit 1
           fi
 
@@ -91,7 +109,7 @@ jobs:
           # A normal release run must be the newest stable release. On an
           # operator-requested failed-job rerun, allow the missing platform to
           # finish an already-started partial publication, even if superseded.
-          if [[ "$RUN_ATTEMPT" == "1" ]]; then
+          if [[ "$RUN_ATTEMPT" == "1" && "$EVENT_NAME" != "workflow_dispatch" ]]; then
             newest_stable=""
             for delay in 0 2 4 8 16; do
               [[ "$delay" == "0" ]] || sleep "$delay"
@@ -114,7 +132,7 @@ jobs:
               exit 1
             fi
           else
-            echo "Failed-job rerun detected; allowing recovery of the original release."
+            echo "Recovery run detected; allowing recovery of the original release."
           fi
 
           release_body="$(jq -r '.body // ""' <<< "$release_json")"
@@ -294,10 +312,30 @@ jobs:
         run: |
           set -euo pipefail
           version="${RELEASE_VERSION#v}"
+          # A Hangar project stays hidden from anonymous API reads until its
+          # first version is uploaded, so authenticate the lookup with the
+          # same API key used for publishing; otherwise the first release
+          # always fails here with HTTP 404.
+          auth_status="$(curl --silent --show-error --request POST \
+            --output /tmp/hangar-auth.json --write-out '%{http_code}' \
+            --header 'User-Agent: centralmacatuba-mcraft-voice-chat-release' \
+            --get --data-urlencode "apiKey=$HANGAR_TOKEN" \
+            'https://hangar.papermc.io/api/v1/authenticate')"
+          [[ "$auth_status" == "200" ]] || {
+            echo "::error::Hangar authentication failed with HTTP $auth_status; refusing an unsafe duplicate upload."
+            exit 1
+          }
+          hangar_jwt="$(jq -er '.token | select(type == "string" and length > 0)' /tmp/hangar-auth.json)" || {
+            echo "::error::Hangar authentication returned no JWT; refusing an unsafe duplicate upload."
+            exit 1
+          }
+          echo "::add-mask::$hangar_jwt"
           offset=0
           found=false
           while true; do
             status="$(curl --silent --show-error --output /tmp/hangar-versions.json --write-out '%{http_code}' \
+              --header 'User-Agent: centralmacatuba-mcraft-voice-chat-release' \
+              --header "Authorization: HangarAuth $hangar_jwt" \
               "https://hangar.papermc.io/api/v1/projects/$HANGAR_PROJECT_SLUG/versions?limit=25&offset=$offset")"
             [[ "$status" == "200" ]] || {
               echo "::error::Hangar versions lookup failed with HTTP $status; refusing an unsafe duplicate upload."
@@ -327,6 +365,7 @@ jobs:
           RELEASE_SHA: ${{ needs.validate.outputs.release_sha }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
           RUN_ATTEMPT: ${{ github.run_attempt }}
+          EVENT_NAME: ${{ github.event_name }}
         shell: bash
         run: |
           set -euo pipefail
@@ -342,7 +381,7 @@ jobs:
             echo "::error::The release commit is no longer reachable from the default branch."
             exit 1
           }
-          if [[ "$RUN_ATTEMPT" == "1" ]]; then
+          if [[ "$RUN_ATTEMPT" == "1" && "$EVENT_NAME" != "workflow_dispatch" ]]; then
             newest_stable=""
             for delay in 0 2 4 8 16; do
               [[ "$delay" == "0" ]] || sleep "$delay"
@@ -361,7 +400,7 @@ jobs:
               exit 1
             }
           else
-            echo "Failed-job rerun: preserving recovery of the original release."
+            echo "Recovery run: preserving recovery of the original release."
           fi
       - name: Publish Paper plugin to Hangar
         if: steps.hangar-existing.outputs.exists != 'true'
@@ -389,7 +428,8 @@ jobs:
     needs:
       - validate
       - build
-    if: needs.validate.result == 'success' && needs.build.result == 'success'
+    # Manual recovery dispatch is Hangar-only, so Modrinth is never duplicated.
+    if: github.event_name != 'workflow_dispatch' && needs.validate.result == 'success' && needs.build.result == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -504,6 +544,7 @@ jobs:
           RELEASE_SHA: ${{ needs.validate.outputs.release_sha }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
           RUN_ATTEMPT: ${{ github.run_attempt }}
+          EVENT_NAME: ${{ github.event_name }}
         shell: bash
         run: |
           set -euo pipefail
@@ -519,7 +560,7 @@ jobs:
             echo "::error::The release commit is no longer reachable from the default branch."
             exit 1
           }
-          if [[ "$RUN_ATTEMPT" == "1" ]]; then
+          if [[ "$RUN_ATTEMPT" == "1" && "$EVENT_NAME" != "workflow_dispatch" ]]; then
             newest_stable=""
             for delay in 0 2 4 8 16; do
               [[ "$delay" == "0" ]] || sleep "$delay"
@@ -538,7 +579,7 @@ jobs:
               exit 1
             }
           else
-            echo "Failed-job rerun: preserving recovery of the original release."
+            echo "Recovery run: preserving recovery of the original release."
           fi
 
       - name: Publish Paper plugin to Modrinth
@@ -572,7 +613,7 @@ jobs:
       - build
       - publish-hangar
       - publish-modrinth
-    if: always() && github.event.release.prerelease == false
+    if: always() && (github.event_name == 'workflow_dispatch' || github.event.release.prerelease == false)
     runs-on: ubuntu-latest
     steps:
       - name: Require both platform publications to succeed
@@ -581,9 +622,13 @@ jobs:
           BUILD_RESULT: ${{ needs.build.result }}
           HANGAR_RESULT: ${{ needs.publish-hangar.result }}
           MODRINTH_RESULT: ${{ needs.publish-modrinth.result }}
+          EVENT_NAME: ${{ github.event_name }}
         shell: bash
         run: |
           set -euo pipefail
+          if [[ "$EVENT_NAME" == "workflow_dispatch" && "$MODRINTH_RESULT" == "skipped" ]]; then
+            MODRINTH_RESULT="success"
+          fi
           if [[ "$VALIDATE_RESULT" != "success" || "$BUILD_RESULT" != "success" || "$HANGAR_RESULT" != "success" || "$MODRINTH_RESULT" != "success" ]]; then
             echo "::error::Release publication incomplete (validate=$VALIDATE_RESULT, build=$BUILD_RESULT, Hangar=$HANGAR_RESULT, Modrinth=$MODRINTH_RESULT). For a partial publication, use Re-run failed jobs; for a release rejected as superseded before build, use Re-run all jobs."
             exit 1
