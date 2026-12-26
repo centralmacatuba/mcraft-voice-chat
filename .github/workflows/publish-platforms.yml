@@ -316,13 +316,24 @@ jobs:
           # first version is uploaded, so authenticate the lookup with the
           # same API key used for publishing; otherwise the first release
           # always fails here with HTTP 404.
+          # Trim surrounding whitespace/newlines a pasted secret may carry;
+          # a valid Hangar API key is exactly 73 chars: UUID '.' UUID.
+          hangar_token="$(printf '%s' "$HANGAR_TOKEN" | tr -d '[:space:]')"
+          if [[ ! "$hangar_token" =~ ^[0-9a-fA-F-]{36}\.[0-9a-fA-F-]{36}$ ]]; then
+            echo "::error::HANGAR_TOKEN is not in Hangar API key format (UUID '.' UUID, 73 chars); check the secret value in the Hangar API keys page. Refusing an unsafe duplicate upload."
+            exit 1
+          fi
           auth_status="$(curl --silent --show-error --request POST \
             --output /tmp/hangar-auth.json --write-out '%{http_code}' \
             --header 'User-Agent: centralmacatuba-mcraft-voice-chat-release' \
-            --get --data-urlencode "apiKey=$HANGAR_TOKEN" \
+            --get --data-urlencode "apiKey=$hangar_token" \
             'https://hangar.papermc.io/api/v1/authenticate')"
           [[ "$auth_status" == "200" ]] || {
-            echo "::error::Hangar authentication failed with HTTP $auth_status; refusing an unsafe duplicate upload."
+            # The Hangar error body carries a safe, specific message such as
+            # "Badly formatted API Key", "No valid API Key found" or
+            # "API Key has expired"; surface it instead of only the status.
+            auth_message="$(jq -r '.message // "no message"' /tmp/hangar-auth.json 2>/dev/null || echo 'unparseable response')"
+            echo "::error::Hangar authentication failed with HTTP $auth_status: $auth_message; refusing an unsafe duplicate upload."
             exit 1
           }
           hangar_jwt="$(jq -er '.token | select(type == "string" and length > 0)' /tmp/hangar-auth.json)" || {
