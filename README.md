@@ -13,9 +13,9 @@ The plugin is intended for independent Minecraft servers. Server-specific infras
 ### Known limitations of the experimental pre-release
 
 - Not yet validated with live audio: mute/unmute on an active track, permission revocation and regrant with RTP restoration, reconnection with audio resumption, pending-token discard after disconnect or permission loss, a player without `mcraftvoice.use` in the integrated stack, and world isolation. LiveKit Cloud has not been tested; only self-hosted LiveKit v1.14.0 has.
-- The plugin alone is not usable: the operator must run a trusted backend implementing the [backend contract](docs/backend-contract.md) (token issuance, moderation, and access control) plus a LiveKit deployment. No hosted backend is provided by this repository.
+- The plugin alone is not usable: the operator must run a trusted backend implementing at least the token-issuance endpoint of the [backend contract](docs/backend-contract.md), plus a LiveKit deployment. The moderation and access-control integrations are optional: without the moderation endpoint, moderation commands are unavailable; without the access-control endpoint, remote participant revocation is not guaranteed. No hosted backend is provided by this repository.
 - Privacy: all voice participants share a single LiveKit room with `canSubscribe=true`. Proximity controls what the client subscribes to; it is not a privacy boundary against a modified client.
-- Performance: healthy up to 50 concurrent voice sessions on the test VM; no support claim is made for 100/200 sessions (see [issue #8](https://github.com/centralmacatuba/mcraft-voice-chat/issues/8)).
+- Performance: on the test VM, 50 concurrent voice sessions stayed at 19.2–19.7 TPS in the stationary scenarios, while the 50-player moving workload degraded to 17.8 TPS; no support claim is made for 100/200 sessions (see [issue #8](https://github.com/centralmacatuba/mcraft-voice-chat/issues/8)).
 - `mcraftvoice.use` defaults to everyone (`default: true`); restrict it in your permissions setup if that is not intended.
 
 ## Architecture

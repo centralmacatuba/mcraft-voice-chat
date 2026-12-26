@@ -13,9 +13,9 @@ O plugin foi projetado para servidores Minecraft independentes. A infraestrutura
 ### Limitações conhecidas do pré-lançamento experimental
 
 - Ainda não validados com áudio ativo: mute/unmute em faixa ativa, revogação de permissão e regrant com restauração de RTP, reconexão com retomada de áudio, descarte de token pendente após desconexão ou perda de permissão, jogador sem `mcraftvoice.use` na stack integrada e isolamento entre mundos. O LiveKit Cloud não foi testado; apenas o LiveKit self-hosted v1.14.0.
-- O plugin sozinho não é utilizável: o operador precisa executar um backend confiável que implemente o [contrato do backend](docs/backend-contract.pt-BR.md) (emissão de tokens, moderação e controle de acesso), além de uma implantação LiveKit. Este repositório não fornece backend hospedado.
+- O plugin sozinho não é utilizável: o operador precisa executar um backend confiável que implemente ao menos o endpoint de emissão de tokens do [contrato do backend](docs/backend-contract.pt-BR.md), além de uma implantação LiveKit. As integrações de moderação e controle de acesso são opcionais: sem o endpoint de moderação, os comandos de moderação ficam indisponíveis; sem o endpoint de controle de acesso, a revogação remota de participantes não é garantida. Este repositório não fornece backend hospedado.
 - Privacidade: todos os participantes de voz compartilham uma única sala LiveKit com `canSubscribe=true`. A proximidade controla o que o cliente assina; não é uma fronteira de privacidade contra um cliente modificado.
-- Desempenho: saudável até 50 sessões de voz simultâneas na VM de teste; nenhuma alegação de suporte a 100/200 sessões (veja a [issue #8](https://github.com/centralmacatuba/mcraft-voice-chat/issues/8)).
+- Desempenho: na VM de teste, 50 sessões de voz simultâneas ficaram em 19,2–19,7 TPS nos cenários estacionários, enquanto a carga de 50 jogadores em movimento degradou para 17,8 TPS; nenhuma alegação de suporte a 100/200 sessões (veja a [issue #8](https://github.com/centralmacatuba/mcraft-voice-chat/issues/8)).
 - `mcraftvoice.use` tem como padrão todos os jogadores (`default: true`); restrinja na sua configuração de permissões se isso não for o desejado.
 
 ## Arquitetura
