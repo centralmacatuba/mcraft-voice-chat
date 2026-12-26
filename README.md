@@ -30,7 +30,7 @@ The plugin is intended for independent Minecraft servers. Server-specific infras
 Minecraft Web Client
   | minecraft-web-client:voice-chat (control/configuration only)
   v
-Paper server + Mcraft Voice Chat
+Paper server + Mcraft: Voice Chat
   | HTTPS token and moderation requests
   v
 Trusted voice backend

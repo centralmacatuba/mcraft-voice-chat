@@ -30,7 +30,7 @@ O plugin foi projetado para servidores Minecraft independentes. A infraestrutura
 Minecraft Web Client
   | minecraft-web-client:voice-chat (somente controle/configuração)
   v
-Servidor Paper + Mcraft Voice Chat
+Servidor Paper + Mcraft: Voice Chat
   | requisições HTTPS de token e moderação
   v
 Backend confiável de voz
