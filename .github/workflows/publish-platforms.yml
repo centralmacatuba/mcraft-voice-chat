@@ -18,6 +18,12 @@ on:
 permissions:
   contents: read
 
+# Release publishing must not restore or save Actions caches: a poisoned
+# cache entry must never reach a job that builds or publishes the artifact.
+# Enforced by GitHub with scoped cache tokens; setup-gradle steps also set
+# cache-disabled: true.
+cache-mode: none
+
 # Each release tag gets its own group. GitHub keeps only one pending run per
 # concurrency group, so a shared stable group could let an older event replace
 # the newest release's pending run. Per-tag groups preserve every release event.
