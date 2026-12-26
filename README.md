@@ -1,4 +1,4 @@
-# Mcraft Voice Chat
+# Mcraft: Voice Chat
 
 [![CI](https://github.com/centralmacatuba/mcraft-voice-chat/actions/workflows/ci.yml/badge.svg?branch=principal)](https://github.com/centralmacatuba/mcraft-voice-chat/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/centralmacatuba/mcraft-voice-chat?include_prereleases&label=release)](https://github.com/centralmacatuba/mcraft-voice-chat/releases)
