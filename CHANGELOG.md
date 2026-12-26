@@ -6,6 +6,10 @@ The format is based on Keep a Changelog and the project follows Semantic Version
 
 ## [Unreleased]
 
+## [0.1.0] - Experimental pre-release (unreleased)
+
+First experimental pre-release. Real bidirectional WebRTC audio and complete proximity behavior were validated end to end on Paper 1.21.11 with the upstream Minecraft Web Client (`zardoy/minecraft-web-client` at `a781948`, `customChannels: true`) and self-hosted LiveKit v1.14.0 (evidence in issue #7). Not production-approved: mute/unmute on an active track, revocation/regrant with RTP restoration, reconnection with audio, pending-token discard, world isolation, and LiveKit Cloud remain unvalidated; a contract-compatible backend operated by the server owner is required (token issuance at minimum; moderation and access control are optional integrations); the single shared LiveKit room (`canSubscribe=true`) makes proximity a client-side subscription control, not a privacy boundary; performance on the test VM stayed at 19.2–19.7 TPS with 50 concurrent voice sessions in stationary scenarios and degraded to 17.8 TPS under the 50-player moving workload, with no 100/200-session support claim (issue #8).
+
 ### Added
 - Configurable HTTPS access-control provider for revisioned Paper permission-source synchronization and remote participant revocation requests.
 - Durable per-player access-control revisions and denial outbox; token provisioning waits for permission grants to be acknowledged, while permission loss, player quit, plugin shutdown, or restart recovery sends higher-revision remote denials.
